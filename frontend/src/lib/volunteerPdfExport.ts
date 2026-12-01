@@ -11,8 +11,6 @@ interface DemographicStats {
   hostellerCount: number;
   dayScholarCount: number;
   unspecResidenceCount: number;
-  totalEventsAttended: number;
-  totalEventsAbsent: number;
 }
 
 function computeStats(list: any[]): DemographicStats {
@@ -25,11 +23,6 @@ function computeStats(list: any[]): DemographicStats {
     hostellerCount: list.filter((v: any) => v.residenceType === 'Hosteller').length,
     dayScholarCount: list.filter((v: any) => v.residenceType === 'Day Scholar').length,
     unspecResidenceCount: list.filter((v: any) => !v.residenceType).length,
-    totalEventsAttended: list.reduce(
-      (sum: number, v: any) => sum + Number(v.eventsAttendedCount ?? (v.participatedActivities?.length || 0)),
-      0
-    ),
-    totalEventsAbsent: list.reduce((sum: number, v: any) => sum + Number(v.bunks || 0), 0),
   };
 }
 
@@ -70,9 +63,9 @@ function drawKpiCards(doc: jsPDF, stats: DemographicStats, boxY = 38) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const boxH = 18;
   const margin = 14;
-  const spacing = 4;
+  const spacing = 5;
   const totalWidth = pageWidth - margin * 2;
-  const boxW = (totalWidth - spacing * 4) / 5;
+  const boxW = (totalWidth - spacing * 2) / 3;
 
   // Card 1: Total Volunteers
   doc.setFillColor(239, 246, 255);
@@ -94,15 +87,15 @@ function drawKpiCards(doc: jsPDF, stats: DemographicStats, boxY = 38) {
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(109, 40, 217);
   doc.text('GENDER RATIO', c2X + boxW / 2, boxY + 5.5, { align: 'center' });
-  doc.setFontSize(9.5);
-  doc.text(`Male: ${stats.maleCount}  |  Female: ${stats.femaleCount}`, c2X + boxW / 2, boxY + 11.5, { align: 'center' });
+  doc.setFontSize(10);
+  doc.text(`Male: ${stats.maleCount}  |  Female: ${stats.femaleCount}`, c2X + boxW / 2, boxY + 11.8, { align: 'center' });
   if (stats.otherGenderCount > 0 || stats.unspecGenderCount > 0) {
     doc.setFontSize(6.5);
     doc.setFont('helvetica', 'normal');
     doc.text(
       `Other/Unspec: ${stats.otherGenderCount + stats.unspecGenderCount}`,
       c2X + boxW / 2,
-      boxY + 15.5,
+      boxY + 15.8,
       { align: 'center' }
     );
   }
@@ -116,39 +109,15 @@ function drawKpiCards(doc: jsPDF, stats: DemographicStats, boxY = 38) {
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(180, 83, 9);
   doc.text('RESIDENCE STATUS', c3X + boxW / 2, boxY + 5.5, { align: 'center' });
-  doc.setFontSize(9.5);
-  doc.text(`Hostel: ${stats.hostellerCount}  |  Day: ${stats.dayScholarCount}`, c3X + boxW / 2, boxY + 11.5, {
+  doc.setFontSize(10);
+  doc.text(`Hosteller: ${stats.hostellerCount}  |  Day Scholar: ${stats.dayScholarCount}`, c3X + boxW / 2, boxY + 11.8, {
     align: 'center',
   });
   if (stats.unspecResidenceCount > 0) {
     doc.setFontSize(6.5);
     doc.setFont('helvetica', 'normal');
-    doc.text(`Unspecified: ${stats.unspecResidenceCount}`, c3X + boxW / 2, boxY + 15.5, { align: 'center' });
+    doc.text(`Unspecified: ${stats.unspecResidenceCount}`, c3X + boxW / 2, boxY + 15.8, { align: 'center' });
   }
-
-  // Card 4: Total Events Attended
-  const c4X = c3X + boxW + spacing;
-  doc.setFillColor(236, 253, 245);
-  doc.setDrawColor(167, 243, 208);
-  doc.roundedRect(c4X, boxY, boxW, boxH, 2, 2, 'FD');
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(6, 95, 70);
-  doc.text('EVENTS ATTENDED (SUM)', c4X + boxW / 2, boxY + 5.5, { align: 'center' });
-  doc.setFontSize(12);
-  doc.text(String(stats.totalEventsAttended), c4X + boxW / 2, boxY + 13, { align: 'center' });
-
-  // Card 5: Total Events Absent / Bunked
-  const c5X = c4X + boxW + spacing;
-  doc.setFillColor(254, 242, 242);
-  doc.setDrawColor(254, 202, 202);
-  doc.roundedRect(c5X, boxY, boxW, boxH, 2, 2, 'FD');
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(153, 27, 27);
-  doc.text('EVENTS ABSENT / BUNKS', c5X + boxW / 2, boxY + 5.5, { align: 'center' });
-  doc.setFontSize(12);
-  doc.text(String(stats.totalEventsAbsent), c5X + boxW / 2, boxY + 13, { align: 'center' });
 }
 
 function buildRosterRows(list: any[]) {
@@ -302,7 +271,7 @@ export async function downloadAllBatchesCombinedPdf(allVolunteers: any[]) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Batch-Wise Demographics & Performance Breakdown', 14, 65);
+  doc.text('Batch-Wise Demographics Breakdown', 14, 65);
 
   const summaryRows = sections.map((sec) => {
     const s = computeStats(sec.list);
@@ -314,8 +283,6 @@ export async function downloadAllBatchesCombinedPdf(allVolunteers: any[]) {
       String(s.otherGenderCount + s.unspecGenderCount),
       String(s.hostellerCount),
       String(s.dayScholarCount),
-      String(s.totalEventsAttended),
-      String(s.totalEventsAbsent),
     ];
   });
 
@@ -327,14 +294,12 @@ export async function downloadAllBatchesCombinedPdf(allVolunteers: any[]) {
     String(grandStats.otherGenderCount + grandStats.unspecGenderCount),
     String(grandStats.hostellerCount),
     String(grandStats.dayScholarCount),
-    String(grandStats.totalEventsAttended),
-    String(grandStats.totalEventsAbsent),
   ]);
 
   autoTable(doc, {
     startY: 68,
     margin: { left: 14, right: 14, bottom: 18 },
-    head: [['Batch', 'Total', 'Male', 'Female', 'Other / Unspec', 'Hosteller', 'Day Scholar', 'Events Attended', 'Absent / Bunks']],
+    head: [['Batch', 'Total', 'Male', 'Female', 'Other / Unspec', 'Hosteller', 'Day Scholar']],
     body: summaryRows,
     theme: 'grid',
     styles: {
@@ -356,8 +321,6 @@ export async function downloadAllBatchesCombinedPdf(allVolunteers: any[]) {
     columnStyles: {
       0: { halign: 'left', fontStyle: 'bold' },
       1: { fontStyle: 'bold', textColor: [30, 64, 175] },
-      7: { fontStyle: 'bold', textColor: [21, 128, 61] },
-      8: { fontStyle: 'bold', textColor: [185, 28, 28] },
     },
     didParseCell: (data) => {
       if (data.section === 'body' && data.row.index === summaryRows.length - 1) {
@@ -411,3 +374,4 @@ export async function downloadAllBatchesCombinedPdf(allVolunteers: any[]) {
     text: 'Official Combined NSS Unit Volunteer Roster (All Batches)',
   });
 }
+
