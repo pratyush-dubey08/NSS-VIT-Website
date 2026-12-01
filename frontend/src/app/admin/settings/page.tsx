@@ -1,9 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Save, Key } from 'lucide-react';
+import { Save, Key, Clock, CheckCircle2 } from 'lucide-react';
 import api from '@/lib/axios';
+import {
+  ALLOWED_TIMEOUT_OPTIONS,
+  getSessionTimeoutMinutes,
+  setSessionTimeoutMinutes,
+  touchLastActivity
+} from '@/lib/sessionTimeout';
 
 export default function AdminSettings() {
   const { user } = useAuthStore();
@@ -12,6 +18,20 @@ export default function AdminSettings() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
+  const [timeoutMinutes, setTimeoutMinutes] = useState(15);
+  const [timeoutSavedMsg, setTimeoutSavedMsg] = useState('');
+
+  useEffect(() => {
+    setTimeoutMinutes(getSessionTimeoutMinutes());
+  }, []);
+
+  const handleSaveTimeout = (mins: number) => {
+    setTimeoutMinutes(mins);
+    setSessionTimeoutMinutes(mins);
+    touchLastActivity();
+    setTimeoutSavedMsg(`Inactivity auto-logout updated to ${mins} minutes.`);
+    setTimeout(() => setTimeoutSavedMsg(''), 3000);
+  };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,6 +130,49 @@ export default function AdminSettings() {
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      {/* Session Inactivity Timeout Setting */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="p-6 border-b border-gray-100 bg-gray-50/50">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-blue-50 text-nss-blue flex items-center justify-center">
+              <Clock size={20} />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Session Inactivity Timeout</h2>
+              <p className="text-sm text-gray-500">Automatically log out inactive sessions after the selected duration.</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {timeoutSavedMsg && (
+            <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-sm font-bold flex items-center gap-2">
+              <CheckCircle2 size={16} /> {timeoutSavedMsg}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2.5">
+            {ALLOWED_TIMEOUT_OPTIONS.map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => handleSaveTimeout(mins)}
+                className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                  timeoutMinutes === mins
+                    ? 'bg-nss-blue text-white border-nss-blue shadow-sm'
+                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                {mins} Minutes
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500">
+            Users receive a 60-second warning countdown before being logged out automatically.
+          </p>
         </div>
       </div>
     </div>

@@ -1,4 +1,10 @@
 import { create } from 'zustand';
+import {
+  clearLastActivity,
+  getLastActivity,
+  isSessionExpired,
+  touchLastActivity
+} from '@/lib/sessionTimeout';
 
 export interface User {
   id: string;
@@ -37,16 +43,32 @@ const normalizeUser = (u: any): User | null => {
   };
 };
 
+const clearAuthStorage = () => {
+  if (typeof window === 'undefined') return;
+  sessionStorage.removeItem('token');
+  sessionStorage.removeItem('user');
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  clearLastActivity();
+};
+
 const getInitialState = () => {
   if (typeof window === 'undefined') {
     return { user: null, token: null, isAuthenticated: false };
   }
   try {
-    // 1. Check persistent localStorage first (keeps volunteer logged in forever)
+    // 1. Check persistent localStorage first
     const localToken = localStorage.getItem('token');
     const localUser = localStorage.getItem('user');
 
     if (localToken && localUser) {
+      if (isSessionExpired()) {
+        clearAuthStorage();
+        return { user: null, token: null, isAuthenticated: false };
+      }
+      if (!getLastActivity()) {
+        touchLastActivity();
+      }
       const user = normalizeUser(JSON.parse(localUser));
       return {
         token: localToken,
@@ -58,13 +80,23 @@ const getInitialState = () => {
     // 2. Fall back to sessionStorage (for admin tabs)
     const sessionToken = sessionStorage.getItem('token');
     const sessionUser = sessionStorage.getItem('user');
-    const user = sessionUser ? normalizeUser(JSON.parse(sessionUser)) : null;
+    if (sessionToken && sessionUser) {
+      if (isSessionExpired()) {
+        clearAuthStorage();
+        return { user: null, token: null, isAuthenticated: false };
+      }
+      if (!getLastActivity()) {
+        touchLastActivity();
+      }
+      const user = normalizeUser(JSON.parse(sessionUser));
+      return {
+        token: sessionToken,
+        user,
+        isAuthenticated: !!user
+      };
+    }
 
-    return {
-      token: sessionToken,
-      user,
-      isAuthenticated: !!(sessionToken && user)
-    };
+    return { user: null, token: null, isAuthenticated: false };
   } catch (e) {
     return { user: null, token: null, isAuthenticated: false };
   }
@@ -79,7 +111,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: (user, token) => {
     const normalized = normalizeUser(user);
     if (typeof window !== 'undefined') {
-      // If volunteer or standard member, save to localStorage so they stay logged in permanently
+      // If volunteer or standard member, save to localStorage; admin uses sessionStorage
       if (!normalized?.role || normalized.role === 'VOLUNTEER') {
         localStorage.setItem('token', token);
         if (normalized) {
@@ -92,16 +124,12 @@ export const useAuthStore = create<AuthState>((set) => ({
           sessionStorage.setItem('user', JSON.stringify(normalized));
         }
       }
+      touchLastActivity();
     }
     set({ user: normalized, token, isAuthenticated: true });
   },
   logout: () => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('token');
-      sessionStorage.removeItem('user');
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-    }
+    clearAuthStorage();
     set({ user: null, token: null, isAuthenticated: false });
   },
   setUser: (user) => {

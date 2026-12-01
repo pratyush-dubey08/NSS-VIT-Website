@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
 import api from '@/lib/axios';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
+import { getSessionTimeoutMinutes } from '@/lib/sessionTimeout';
 
 export default function LoginPage() {
   const [isAdmin, setIsAdmin] = useState(false);
@@ -13,9 +14,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [timeoutNotice, setTimeoutNotice] = useState(false);
+  const [timeoutMinutes, setTimeoutMinutes] = useState(15);
   
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
+
+  useEffect(() => {
+    setTimeoutMinutes(getSessionTimeoutMinutes());
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('reason') === 'timeout') {
+        setTimeoutNotice(true);
+      }
+    }
+  }, []);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '1010502569127-uh45dgnuvlbi8188uthp6t55uac19tcf.apps.googleusercontent.com';
 
@@ -94,6 +107,12 @@ export default function LoginPage() {
             </button>
           </div>
 
+          {timeoutNotice && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl mb-6 text-sm text-center font-semibold">
+              Your session expired due to inactivity. Please sign in again to continue.
+            </div>
+          )}
+
           {error && (
             <div className="bg-red-50 text-red-500 p-4 rounded-xl mb-6 text-sm text-center font-medium">
               {error}
@@ -130,7 +149,7 @@ export default function LoginPage() {
                   </div>
                 )}
                 <p className="text-xs text-gray-400 text-center">
-                  Once signed in, you stay logged in permanently on this device.
+                  For security, your session automatically logs out after {timeoutMinutes} minutes of inactivity.
                 </p>
               </motion.div>
             ) : (

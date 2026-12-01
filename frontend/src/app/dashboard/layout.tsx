@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { 
  LayoutDashboard,
@@ -19,8 +19,27 @@ import { useAuthStore } from '@/store/useAuthStore';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
  const pathname = usePathname();
+ const router = useRouter();
  const { user, logout } = useAuthStore();
  const [sidebarOpen, setSidebarOpen] = useState(false);
+ const [authorized, setAuthorized] = useState(false);
+
+ useEffect(() => {
+   if (!user) {
+     router.replace('/login');
+     return;
+   }
+   setAuthorized(true);
+ }, [user, router]);
+
+ if (!authorized) {
+   return (
+     <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-gray-700">
+       <div className="w-10 h-10 border-3 border-nss-blue border-t-transparent rounded-full animate-spin mb-3"></div>
+       <p className="text-sm font-bold text-gray-500">Verifying session...</p>
+     </div>
+   );
+ }
 
  const navItems = [
  { name: 'Overview', path: '/dashboard', icon: LayoutDashboard },
