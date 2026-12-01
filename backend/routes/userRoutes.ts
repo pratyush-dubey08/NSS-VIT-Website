@@ -1,5 +1,5 @@
 import express from 'express';
-import { getVolunteers, addVolunteer, bulkAddVolunteers, updateVolunteer, deleteVolunteer, bulkDeleteVolunteers, getMyProfile, updateMyProfile, getPublicVolunteers, getVolunteerReport, createChangeRequest, getMyChangeRequests, getAllChangeRequests, updateChangeRequestStatus } from '../controllers/userController';
+import { getVolunteers, addVolunteer, bulkAddVolunteers, updateVolunteer, bulkUpdateVolunteers, deleteVolunteer, bulkDeleteVolunteers, getMyProfile, updateMyProfile, getPublicVolunteers, getVolunteerReport, createChangeRequest, getMyChangeRequests, getAllChangeRequests, updateChangeRequestStatus } from '../controllers/userController';
 import { authenticate, authorize } from '../middleware/authMiddleware';
 import { Role } from '../models/User';
 
@@ -10,6 +10,7 @@ router.get('/:id/report', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRA
 router.get('/', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRAM_OFFICER]), getVolunteers);
 router.post('/', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRAM_OFFICER]), addVolunteer);
 router.post('/bulk', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRAM_OFFICER]), bulkAddVolunteers);
+router.put('/bulk-update', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRAM_OFFICER]), bulkUpdateVolunteers);
 router.post('/bulk-delete', authenticate, authorize([Role.SUPER_ADMIN, Role.PROGRAM_OFFICER]), bulkDeleteVolunteers);
 router.get('/me/profile', authenticate, getMyProfile);
 router.put('/me/profile', authenticate, updateMyProfile);

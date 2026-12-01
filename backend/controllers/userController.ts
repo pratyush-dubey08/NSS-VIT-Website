@@ -270,6 +270,159 @@ export const updateVolunteer = async (req: Request, res: Response) => {
   }
 };
 
+// Bulk update volunteers (supports both per-row updates and uniform field application)
+export const bulkUpdateVolunteers = async (req: Request, res: Response) => {
+  try {
+    const { updates, ids, fields } = req.body;
+    const validGenders = ['Male', 'Female', 'Other'];
+    const validResidences = ['Hosteller', 'Day Scholar'];
+
+    // Mode 1: Uniform field update across an array of IDs
+    if (Array.isArray(ids) && ids.length > 0 && fields && typeof fields === 'object') {
+      const setObj: Record<string, any> = {};
+      const unsetObj: Record<string, any> = {};
+
+      if (fields.gender !== undefined) {
+        const cleanGender = typeof fields.gender === 'string' ? fields.gender.trim() : '';
+        if (validGenders.includes(cleanGender)) {
+          setObj.gender = cleanGender;
+        } else {
+          unsetObj.gender = 1;
+        }
+      }
+
+      if (fields.residenceType !== undefined) {
+        const cleanRes = typeof fields.residenceType === 'string' ? fields.residenceType.trim() : '';
+        if (validResidences.includes(cleanRes)) {
+          setObj.residenceType = cleanRes;
+        } else {
+          unsetObj.residenceType = 1;
+        }
+      }
+
+      if (fields.batch !== undefined) {
+        const cleanBatch = typeof fields.batch === 'string' ? fields.batch.trim() : '';
+        if (cleanBatch) {
+          setObj.batch = cleanBatch;
+        } else {
+          unsetObj.batch = 1;
+        }
+      }
+
+      const updateQuery: any = {};
+      if (Object.keys(setObj).length > 0) updateQuery.$set = setObj;
+      if (Object.keys(unsetObj).length > 0) updateQuery.$unset = unsetObj;
+
+      if (Object.keys(updateQuery).length === 0) {
+        return res.status(400).json({ message: 'No valid fields provided for bulk update.' });
+      }
+
+      const result = await User.updateMany(
+        { _id: { $in: ids }, role: { $ne: Role.SUPER_ADMIN } },
+        updateQuery
+      );
+
+      return res.status(200).json({
+        message: `Successfully updated ${result.modifiedCount} volunteer(s).`,
+        updatedCount: result.modifiedCount,
+        matchedCount: result.matchedCount
+      });
+    }
+
+    // Mode 2: Per-row spreadsheet updates
+    if (!Array.isArray(updates) || updates.length === 0) {
+      return res.status(400).json({ message: 'No updates provided.' });
+    }
+
+    let updatedCount = 0;
+    const errors: { id: string; name?: string; message: string }[] = [];
+
+    for (const row of updates) {
+      if (!row || !row._id) continue;
+      try {
+        const user = await User.findById(row._id);
+        if (!user || user.role === Role.SUPER_ADMIN) {
+          errors.push({ id: String(row._id), name: row.name, message: 'Volunteer not found' });
+          continue;
+        }
+
+        if (row.name !== undefined && String(row.name).trim()) {
+          user.name = String(row.name).trim();
+        }
+
+        if (row.email !== undefined) {
+          const cleanEmail = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+          user.email = cleanEmail || undefined;
+        }
+
+        if (row.batch !== undefined) {
+          const cleanBatch = typeof row.batch === 'string' ? row.batch.trim() : '';
+          user.batch = cleanBatch || undefined;
+        }
+
+        if (row.phoneNumber !== undefined) {
+          const cleanPhone = typeof row.phoneNumber === 'string' ? row.phoneNumber.trim() : '';
+          user.phoneNumber = cleanPhone || undefined;
+        }
+
+        if (row.gender !== undefined) {
+          const cleanGender = typeof row.gender === 'string' ? row.gender.trim() : '';
+          user.gender = validGenders.includes(cleanGender) ? (cleanGender as any) : undefined;
+        }
+
+        if (row.residenceType !== undefined) {
+          const cleanRes = typeof row.residenceType === 'string' ? row.residenceType.trim() : '';
+          user.residenceType = validResidences.includes(cleanRes) ? (cleanRes as any) : undefined;
+        }
+
+        if (row.registrationNumber !== undefined && typeof row.registrationNumber === 'string') {
+          const newReg = row.registrationNumber.trim().toUpperCase();
+          if (newReg && newReg !== user.registrationNumber) {
+            const existing = await User.findOne({ registrationNumber: newReg, _id: { $ne: user._id } });
+            if (existing) {
+              errors.push({
+                id: String(row._id),
+                name: user.name,
+                message: `Reg No ${newReg} is already taken by ${existing.name}`
+              });
+              continue;
+            }
+            user.registrationNumber = newReg;
+          }
+        }
+
+        await user.save();
+        updatedCount += 1;
+      } catch (rowErr: any) {
+        errors.push({
+          id: String(row._id),
+          name: row.name,
+          message: rowErr?.message || 'Update failed'
+        });
+      }
+    }
+
+    if (updatedCount === 0 && errors.length > 0) {
+      return res.status(400).json({
+        message: errors[0].message,
+        updatedCount: 0,
+        errors
+      });
+    }
+
+    return res.status(200).json({
+      message: errors.length > 0
+        ? `Updated ${updatedCount} volunteer(s), ${errors.length} failed.`
+        : `Successfully updated ${updatedCount} volunteer(s).`,
+      updatedCount,
+      errors
+    });
+  } catch (error: any) {
+    console.error('Error bulk updating volunteers:', error);
+    res.status(500).json({ message: error.message || 'Server Error during bulk update' });
+  }
+};
+
 // Delete volunteer
 
 // Bulk delete volunteers

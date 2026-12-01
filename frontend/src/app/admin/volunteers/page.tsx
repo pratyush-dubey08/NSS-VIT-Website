@@ -6,6 +6,7 @@ import {
   Plus,
   Upload,
   Edit,
+  Edit3,
   Users,
   User,
   Trash2,
@@ -31,6 +32,7 @@ import { downloadOrShareFile } from '@/lib/downloadHelper';
 
 import AddVolunteerModal from '@/components/admin/AddVolunteerModal';
 import BulkAddModal from '@/components/admin/BulkAddModal';
+import BulkEditModal from '@/components/admin/BulkEditModal';
 import EditVolunteerModal from '@/components/admin/EditVolunteerModal';
 import VolunteerReportModal from '@/components/admin/VolunteerReportModal';
 import NewBatchModal from '@/components/admin/NewBatchModal';
@@ -42,6 +44,9 @@ export default function AdminVolunteers() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
+  const [bulkEditVolunteersList, setBulkEditVolunteersList] = useState<any[]>([]);
+  const [bulkEditModalTitle, setBulkEditModalTitle] = useState('Edit All Volunteers');
   const [isNewBatchModalOpen, setIsNewBatchModalOpen] = useState(false);
   const [activeBatchPreset, setActiveBatchPreset] = useState('');
   const [editingVolunteer, setEditingVolunteer] = useState<any>(null);
@@ -461,6 +466,16 @@ This will also remove their attendance and participation records across all even
     setSelectedIds([]);
   };
 
+  const openBulkEdit = (targetList: any[], title = 'Edit All Volunteers') => {
+    if (!targetList || targetList.length === 0) {
+      alert('No volunteers available to edit.');
+      return;
+    }
+    setBulkEditVolunteersList(targetList);
+    setBulkEditModalTitle(title);
+    setIsBulkEditModalOpen(true);
+  };
+
   const getStats = (batchData: any[]) => {
     const total = batchData.length;
     const male = batchData.filter(v => v.gender === 'Male').length;
@@ -515,8 +530,18 @@ This will also remove their attendance and participation records across all even
             </button>
           </div>
 
-          <div className="text-xs text-gray-500 font-semibold">
-            {data.filter(v => selectedIds.includes(v._id)).length} selected in this batch
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-gray-500 font-semibold">
+              {data.filter(v => selectedIds.includes(v._id)).length} selected in this batch
+            </span>
+            <button
+              type="button"
+              onClick={() => openBulkEdit(data, `Edit All in ${batchLabel}`)}
+              disabled={data.length === 0}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-nss-blue bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg border border-blue-200 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Edit3 size={14} /> Edit All in {batchLabel}
+            </button>
           </div>
         </div>
 
@@ -685,6 +710,14 @@ This will also remove their attendance and participation records across all even
         volunteer={editingVolunteer}
         availableBatches={distinctBatches}
       />
+      <BulkEditModal
+        isOpen={isBulkEditModalOpen}
+        onClose={() => setIsBulkEditModalOpen(false)}
+        onSuccess={fetchVolunteers}
+        volunteers={bulkEditVolunteersList}
+        availableBatches={distinctBatches}
+        title={bulkEditModalTitle}
+      />
 
       {/* Volunteer Info & Attendance Report Card Modal */}
       <VolunteerReportModal
@@ -748,6 +781,22 @@ This will also remove their attendance and participation records across all even
           >
             <FileSpreadsheet size={18} />
             <span>Download Details Sheet</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              const title = selectedBatchTab === 'All'
+                ? 'Edit All Volunteers'
+                : selectedBatchTab === 'Unassigned'
+                ? 'Edit All Unassigned Volunteers'
+                : `Edit All in ${selectedBatchTab} Batch`;
+              openBulkEdit(displayedVolunteers, title);
+            }}
+            disabled={displayedVolunteers.length === 0}
+            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors shadow-sm text-sm cursor-pointer disabled:opacity-50"
+            title="Edit all displayed volunteers together (Male/Female, Residence, Contact, Batch, etc.)"
+          >
+            <Edit3 size={18} /> Edit All
           </button>
 
           <button 
@@ -939,6 +988,17 @@ This will also remove their attendance and participation records across all even
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Edit Selected Only */}
+            <button
+              onClick={() => {
+                const selectedData = filteredVolunteers.filter(v => selectedIds.includes(v._id));
+                openBulkEdit(selectedData, `Edit Selected Volunteers (${selectedData.length})`);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+            >
+              <Edit3 size={14} /> Edit Selected ({selectedIds.length})
+            </button>
+
             {/* Export Selected Only */}
             <button
               onClick={() => {
