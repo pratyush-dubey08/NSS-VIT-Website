@@ -7,9 +7,9 @@ export interface IAlumnus {
   linkedin?: string;
   portfolio?: string;
   photoUrl: string;
-  city: string;
+  city?: string;
   state?: string;
-  mapHub: 'noida' | 'bengaluru' | 'pune' | 'bhopal' | 'dubai';
+  mapHub?: 'noida' | 'bengaluru' | 'pune' | 'bhopal' | 'dubai';
   message: string;
   cherished?: string;
 }
@@ -29,6 +29,15 @@ export const alumniData: IAlumnus[] = [
     photoUrl: "/images/alumni/rishabh-kabra.webp",
     message: "Breathtaking, Worth every moment",
     cherished: "People"
+  },
+  {
+    name: "Khushi Vinay Desai",
+    batch: "2022",
+    status: "Higher Studies",
+    linkedin: "https://www.linkedin.com/in/khushi-desai-59ba802b9",
+    photoUrl: "/images/alumni/khushi-desai.webp",
+    message: "NSS, VIT Bhopal University, holds a very special place in my heart. It has been much more than just an organization for me; it has been an important part of my journey and growth. Whatever I am today, a big part of the credit goes to NSS. It has shaped my personality, boosted my confidence, taught me the value of teamwork, leadership, and empathy, and helped me become a better version of myself. The memories, experiences, and lessons I have gained through NSS will always stay close to my heart. I am truly grateful to NSS for shaping not just my personality but also the person I am today.",
+    cherished: "What I cherish the most about my journey as an NSS volunteer is the team, the energy, and the shared passion for working towards the well-being of society. The feeling of coming together for a cause bigger than ourselves is something I will always treasure. Beyond the activities and responsibilities, it is the love, support, and blessings I received from my Program Officers, the affection of my juniors, and the bond I shared with my fellow volunteers that made this journey truly special. The people I once worked with have now become my closest friends and family. More than anything, NSS gave me relationships, memories, and a sense of belonging that I will carry with me forever."
   },
   {
     name: "Mukesh Kumar Ghosh",
