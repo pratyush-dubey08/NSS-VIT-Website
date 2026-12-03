@@ -4,14 +4,14 @@ import Registration from '../models/Registration';
 import User from '../models/User';
 import Activity from '../models/Activity';
 import { AuthRequest } from '../middleware/authMiddleware';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 // --- Form Schema Operations ---
 
 export const getFormSchemaByActivity = async (req: Request, res: Response) => {
   try {
     const { activityId } = req.params;
-    const result = await getOrFetch(`formSchema:${activityId}`, 60_000, async () => {
+    const entry = await getOrFetchEntry(`formSchema:${activityId}`, 60_000, async () => {
       const schema = await FormSchema.findOne({ activityId }).lean();
       if (schema) return schema;
       const activity = await Activity.findById(activityId)
@@ -28,11 +28,10 @@ export const getFormSchemaByActivity = async (req: Request, res: Response) => {
       }
       return null;
     });
-    if (!result) {
+    if (!entry.value) {
       return res.status(404).json({ message: 'Form schema not found for this activity' });
     }
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(result);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching form schema' });
   }

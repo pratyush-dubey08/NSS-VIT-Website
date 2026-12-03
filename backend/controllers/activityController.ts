@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import Activity from '../models/Activity';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 export const createActivity = async (req: Request, res: Response) => {
   try {
@@ -16,14 +16,13 @@ export const createActivity = async (req: Request, res: Response) => {
 
 export const getActivities = async (req: Request, res: Response) => {
   try {
-    const activities = await getOrFetch('activities:list', 60_000, async () => {
+    const entry = await getOrFetchEntry('activities:list', 60_000, async () => {
       return Activity.find()
         .populate('eventManagers', 'name registrationNumber email department batch')
         .sort({ date: -1 })
         .lean();
     });
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(activities);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching activities' });
   }
@@ -31,16 +30,15 @@ export const getActivities = async (req: Request, res: Response) => {
 
 export const getActivityById = async (req: Request, res: Response) => {
   try {
-    const activity = await getOrFetch(`activity:${req.params.id}`, 60_000, async () => {
+    const entry = await getOrFetchEntry(`activity:${req.params.id}`, 60_000, async () => {
       return Activity.findById(req.params.id)
         .populate('eventManagers', 'name registrationNumber email department batch')
         .lean();
     });
-    if (!activity) {
+    if (!entry.value) {
       return res.status(404).json({ message: 'Activity not found' });
     }
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(activity);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching activity' });
   }

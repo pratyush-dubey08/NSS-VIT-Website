@@ -22,7 +22,9 @@ import Activity from './models/Activity';
 import GalleryFolder from './models/GalleryFolder';
 import VolunteerForm from './models/VolunteerForm';
 import Resource from './models/Resource';
-import { getOrFetch } from './utils/cache';
+import User, { Role } from './models/User';
+import { getOrFetchEntry } from './utils/cache';
+import { warmUpGoogleCerts } from './controllers/authController';
 
 dotenv.config();
 
@@ -150,38 +152,79 @@ app.use(
 // MongoDB Connection with high-concurrency pooling (500+ simultaneous users)
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/nss-vit-bhopal';
 
-mongoose.connect(MONGODB_URI, {
-  maxPoolSize: 100,
-  minPoolSize: 10,
-  maxIdleTimeMS: 30000,
-  waitQueueTimeoutMS: 15000,
-  serverSelectionTimeoutMS: 10000,
-  socketTimeoutMS: 45000,
-})
-  .then(async () => {
-    console.log('✅ Connected securely to MongoDB');
-    // Pre-warm critical public caches immediately on boot so first visitors get instant responses
-    try {
-      await Promise.all([
-        getOrFetch('activities:list', 60_000, () =>
-          Activity.find().populate('eventManagers', 'name registrationNumber email department batch').sort({ date: -1 }).lean()
-        ),
-        getOrFetch('gallery:list', 60_000, () =>
-          GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 }).lean()
-        ),
-        getOrFetch('volunteerForms:public', 60_000, () =>
-          VolunteerForm.find({ isActive: true }).sort({ createdAt: -1 }).lean()
-        ),
-        getOrFetch('resources:list', 60_000, () =>
-          Resource.find().sort({ createdAt: -1 }).lean()
-        ),
-      ]);
-      console.log('⚡ Public API caches pre-warmed');
-    } catch (warmErr) {
-      console.warn('Cache warm-up warning:', warmErr);
-    }
-  })
-  .catch((err) => console.error('❌ MongoDB connection error:', err));
+let mongoConnectPromise: Promise<typeof mongoose> | null = null;
+
+function connectMongo(): Promise<typeof mongoose> {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve(mongoose);
+  }
+  if (!mongoConnectPromise) {
+    mongoConnectPromise = mongoose
+      .connect(MONGODB_URI, {
+        maxPoolSize: 100,
+        minPoolSize: 10,
+        maxIdleTimeMS: 30000,
+        waitQueueTimeoutMS: 15000,
+        serverSelectionTimeoutMS: 10000,
+        socketTimeoutMS: 45000,
+      })
+      .then(async (conn) => {
+        console.log('✅ Connected securely to MongoDB');
+        // Pre-warm critical public caches + Google JWKS certs immediately on boot
+        try {
+          await Promise.all([
+            getOrFetchEntry('activities:list', 60_000, () =>
+              Activity.find()
+                .populate('eventManagers', 'name registrationNumber email department batch')
+                .sort({ date: -1 })
+                .lean()
+            ),
+            getOrFetchEntry('gallery:list', 60_000, () =>
+              GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 }).lean()
+            ),
+            getOrFetchEntry('volunteerForms:public', 60_000, () =>
+              VolunteerForm.find({ isActive: true }).sort({ createdAt: -1 }).lean()
+            ),
+            getOrFetchEntry('resources:list', 60_000, () =>
+              Resource.find().sort({ createdAt: -1 }).lean()
+            ),
+            getOrFetchEntry('users:public', 60_000, () =>
+              User.find({ role: { $ne: Role.SUPER_ADMIN } })
+                .select('name registrationNumber batch phoneNumber gender residenceType')
+                .sort({ name: 1 })
+                .lean()
+            ),
+            warmUpGoogleCerts(),
+          ]);
+          console.log('⚡ Public API caches & Google certs pre-warmed');
+        } catch (warmErr) {
+          console.warn('Cache warm-up warning:', warmErr);
+        }
+        return conn;
+      })
+      .catch((err) => {
+        mongoConnectPromise = null;
+        console.error('❌ MongoDB connection error:', err);
+        throw err;
+      });
+  }
+  return mongoConnectPromise;
+}
+
+connectMongo().catch(() => {});
+
+// Ensure DB handshake completes cleanly for thundering-herd requests during Render cold-start
+app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  if (mongoose.connection.readyState === 1) {
+    return next();
+  }
+  try {
+    await connectMongo();
+    return next();
+  } catch {
+    return res.status(503).json({ message: 'Database is waking up. Please retry in a moment.' });
+  }
+});
 
 // Routes
 app.use('/api/auth', authRoutes);

@@ -2,15 +2,14 @@ import { Request, Response } from 'express';
 import Resource from '../models/Resource';
 import { v2 as cloudinary } from 'cloudinary';
 import fs from 'fs';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 export const getResources = async (req: Request, res: Response) => {
   try {
-    const resources = await getOrFetch('resources:list', 60_000, async () => {
+    const entry = await getOrFetchEntry('resources:list', 60_000, async () => {
       return Resource.find().sort({ createdAt: -1 }).lean();
     });
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(resources);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     console.error('Error fetching resources:', error);
     res.status(500).json({ message: 'Error fetching resources' });

@@ -15,7 +15,7 @@ import {
   Share2
 } from 'lucide-react';
 import Link from 'next/link';
-import api from '@/lib/axios';
+import api, { fetchPublicCached } from '@/lib/axios';
 import { getActivityFallbackBanner } from '@/lib/utils';
 import DynamicForm from '@/components/DynamicForm';
 import { FieldType } from '@/components/admin/FormBuilder';
@@ -34,7 +34,7 @@ export default function ActivityDetailsPage() {
     const fetchEvent = async () => {
       if (!params?.id) return;
       try {
-        const { data } = await api.get('/activities/' + params.id);
+        const data = await fetchPublicCached<any>('activities/' + params.id);
         setEvent(data);
       } catch (error) {
         console.error('Error fetching event:', error);

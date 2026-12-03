@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { Calendar, MapPin, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { getImageUrl, getActivityFallbackBanner } from '@/lib/utils';
-import api from '@/lib/axios';
+import { fetchPublicCached } from '@/lib/axios';
 
 export default function UpcomingActivities() {
   const [activities, setActivities] = useState<any[]>([]);
@@ -14,9 +14,9 @@ export default function UpcomingActivities() {
   useEffect(() => {
     const fetchActivities = async () => {
       try {
-        const { data } = await api.get('/activities');
+        const data = await fetchPublicCached<any[]>('activities');
         // Filter only open registration events
-        const openEvents = data
+        const openEvents = (Array.isArray(data) ? data : [])
           .filter((a: any) => a.isRegistrationOpen)
           .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
           .slice(0, 3); // Show top 3

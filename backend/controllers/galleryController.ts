@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import GalleryFolder from '../models/GalleryFolder';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 // Create a new folder
 export const createFolder = async (req: Request, res: Response) => {
@@ -30,11 +30,10 @@ export const createFolder = async (req: Request, res: Response) => {
 // Get all folders
 export const getFolders = async (req: Request, res: Response) => {
   try {
-    const folders = await getOrFetch('gallery:list', 60_000, async () => {
+    const entry = await getOrFetchEntry('gallery:list', 60_000, async () => {
       return GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 }).lean();
     });
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(folders);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching folders', error });
   }
@@ -43,14 +42,13 @@ export const getFolders = async (req: Request, res: Response) => {
 // Get single folder
 export const getFolderById = async (req: Request, res: Response) => {
   try {
-    const folder = await getOrFetch(`gallery:${req.params.id}`, 60_000, async () => {
+    const entry = await getOrFetchEntry(`gallery:${req.params.id}`, 60_000, async () => {
       return GalleryFolder.findById(req.params.id).lean();
     });
-    if (!folder) {
+    if (!entry.value) {
       return res.status(404).json({ message: 'Folder not found' });
     }
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(folder);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching folder', error });
   }

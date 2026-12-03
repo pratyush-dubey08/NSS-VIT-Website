@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
-import api from '@/lib/axios';
+import api, { warmUpBackend } from '@/lib/axios';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 import { getSessionTimeoutMinutes } from '@/lib/sessionTimeout';
 
@@ -13,6 +13,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slowWakeup, setSlowWakeup] = useState(false);
   const [error, setError] = useState('');
   const [timeoutNotice, setTimeoutNotice] = useState(false);
   const [timeoutMinutes, setTimeoutMinutes] = useState(15);
@@ -21,6 +22,7 @@ export default function LoginPage() {
   const login = useAuthStore((state) => state.login);
 
   useEffect(() => {
+    warmUpBackend();
     setTimeoutMinutes(getSessionTimeoutMinutes());
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -29,6 +31,15 @@ export default function LoginPage() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowWakeup(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowWakeup(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '1010502569127-uh45dgnuvlbi8188uthp6t55uac19tcf.apps.googleusercontent.com';
 
@@ -148,7 +159,14 @@ export default function LoginPage() {
                 </div>
                 
                 {loading ? (
-                  <div className="w-full text-center py-4 text-nss-blue font-bold animate-pulse">Authenticating with Google...</div>
+                  <div className="w-full text-center py-4 space-y-1.5">
+                    <div className="text-nss-blue font-bold animate-pulse">Authenticating with Google...</div>
+                    {slowWakeup && (
+                      <p className="text-xs text-amber-700 font-medium">
+                        Server is waking up, automatically retrying. Please wait a few seconds...
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <div className="w-full flex justify-center py-2">
                     <GoogleLogin

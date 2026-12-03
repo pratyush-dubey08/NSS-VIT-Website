@@ -1,17 +1,17 @@
 import { Request, Response } from 'express';
 import VolunteerForm from '../models/VolunteerForm';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 export const getVolunteerForms = async (req: Request, res: Response) => {
   try {
     const userRole = (req as any).user?.role;
     const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'PROGRAM_OFFICER';
     const cacheKey = isAdmin ? 'volunteerForms:admin' : 'volunteerForms:public';
-    const forms = await getOrFetch(cacheKey, 60_000, async () => {
+    const entry = await getOrFetchEntry(cacheKey, 60_000, async () => {
       const query: any = isAdmin ? {} : { isActive: true };
       return VolunteerForm.find(query).sort({ createdAt: -1 }).lean();
     });
-    res.status(200).json(forms);
+    sendCachedEntry(req, res, entry, isAdmin ? 'no-cache' : 'public, max-age=15, stale-while-revalidate=60');
   } catch (error) {
     console.error('Error fetching volunteer forms:', error);
     res.status(500).json({ message: 'Error fetching volunteer forms' });

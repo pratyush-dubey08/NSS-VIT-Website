@@ -3,7 +3,7 @@ import Registration from '../models/Registration';
 import { Request, Response } from 'express';
 import User, { Role } from '../models/User';
 import bcrypt from 'bcryptjs';
-import { getOrFetch, invalidateCache } from '../utils/cache';
+import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
 // Get all volunteers with real-time attended events count
 export const getVolunteers = async (req: Request, res: Response) => {
@@ -67,14 +67,13 @@ export const getVolunteers = async (req: Request, res: Response) => {
 // Get public list of volunteers (cached with singleflight + auto-invalidated on writes)
 export const getPublicVolunteers = async (req: Request, res: Response) => {
   try {
-    const volunteers = await getOrFetch('users:public', 60_000, async () => {
+    const entry = await getOrFetchEntry('users:public', 60_000, async () => {
       return User.find({ role: { $ne: Role.SUPER_ADMIN } })
         .select('name registrationNumber batch phoneNumber gender residenceType')
         .sort({ name: 1 })
         .lean();
     });
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
-    res.status(200).json(volunteers);
+    sendCachedEntry(req, res, entry);
   } catch (error) {
     console.error('Error fetching public volunteers:', error);
     res.status(500).json({ message: 'Server Error' });

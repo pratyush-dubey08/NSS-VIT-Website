@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { staticVolunteers } from '@/data/volunteers';
-import api from '@/lib/axios';
+import { fetchPublicCached } from '@/lib/axios';
 
 interface Volunteer {
   name: string;
@@ -19,11 +19,8 @@ export default function VolunteersPage() {
     const fetchVolunteers = async () => {
       try {
         setLoading(true);
-        // Fetch dynamic volunteers directly from backend
-        const response = await api.get('/users/public', {
-          params: { _t: Date.now() }
-        });
-        const backendData: any[] = Array.isArray(response.data) ? response.data : [];
+        const data = await fetchPublicCached<any[]>('users/public');
+        const backendData: any[] = Array.isArray(data) ? data : [];
 
         const uniqueMap = new Map<string, Volunteer>();
 

@@ -9,6 +9,14 @@ const GOOGLE_CLIENT_ID =
   '1010502569127-uh45dgnuvlbi8188uthp6t55uac19tcf.apps.googleusercontent.com';
 const client = new OAuth2Client(GOOGLE_CLIENT_ID);
 
+export async function warmUpGoogleCerts(): Promise<void> {
+  try {
+    await client.getFederatedSignonCertsAsync();
+  } catch {
+    // Non-fatal startup warmup
+  }
+}
+
 const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const loginUser = async (req: Request, res: Response) => {

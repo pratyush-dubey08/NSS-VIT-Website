@@ -26,9 +26,9 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-const RETRY_DELAYS_MS = [1500, 3000, 5000, 7000];
+// ~30s total retry window with random jitter to prevent 250-user thundering herd on Render wake-up
+const RETRY_DELAYS_MS = [2000, 4000, 6000, 8000, 10000];
 
-// Auto-retry idempotent GET requests and cold-start auth endpoints
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -40,8 +40,12 @@ api.interceptors.response.use(
     const method = config.method.toLowerCase();
     const url = String(config.url || '');
     const isIdempotentGet = method === 'get';
-    const isAuthWakeup =
-      method === 'post' && (url.includes('/auth/google') || url.includes('/auth/login'));
+    const isWakeupSafePost =
+      method === 'post' &&
+      (url.includes('/auth/google') ||
+        url.includes('/auth/login') ||
+        url.includes('/forms/register') ||
+        url.includes('/forms/public-register'));
 
     const status = error.response?.status;
     const isTransientFailure =
@@ -54,13 +58,16 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    const maxRetries = isIdempotentGet ? 4 : isAuthWakeup && (!status || status >= 502) ? 2 : 0;
+    const canRetryPost =
+      isWakeupSafePost && (!status || status === 429 || (status >= 502 && status <= 504));
+    const maxRetries = isIdempotentGet ? 5 : canRetryPost ? 4 : 0;
     config.__retryCount = config.__retryCount || 0;
 
     if (config.__retryCount < maxRetries) {
-      const delay = RETRY_DELAYS_MS[config.__retryCount] || 5000;
+      const baseDelay = RETRY_DELAYS_MS[config.__retryCount] || 8000;
+      const jitter = Math.floor(Math.random() * 600);
       config.__retryCount += 1;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
       return api(config);
     }
 
@@ -80,6 +87,33 @@ export function warmUpBackend(): void {
   fetch(rootUrl, { method: 'GET', mode: 'cors', cache: 'no-store' }).catch(() => {
     // Silent background warmup
   });
+}
+
+/**
+ * Fetches public read-only JSON via Vercel CDN edge-cached proxy first (s-maxage=30, SWR=600),
+ * falling back seamlessly to direct Render API with cold-start retries if needed.
+ */
+export async function fetchPublicCached<T = any>(path: string): Promise<T> {
+  const cleanPath = path.replace(/^\/+/, '');
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      const edgeRes = await fetch(`/api/edge/${cleanPath}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      window.clearTimeout(timer);
+      if (edgeRes.ok) {
+        return (await edgeRes.json()) as T;
+      }
+    } catch {
+      // Fall through to direct API with full 60s cold-start retries
+    }
+  }
+
+  const { data } = await api.get(`/${cleanPath}`);
+  return data as T;
 }
 
 export default api;

@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense, useMemo, useCallback, useRef } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FolderOpen, ArrowLeft, Image as ImageIcon, Loader2, ArrowRight, Play, Video, ExternalLink, Sparkles, BookOpen, RefreshCw } from 'lucide-react';
-import api from '@/lib/axios';
+import { fetchPublicCached } from '@/lib/axios';
 import Link from 'next/link';
 import { getImageUrl } from '@/lib/utils';
 
@@ -116,8 +116,8 @@ function GalleryContent() {
     try {
       setFetchError(false);
       if (!hasFoldersRef.current) setIsLoading(true);
-      const response = await api.get('/gallery');
-      const data = Array.isArray(response.data) ? response.data : [];
+      const resData = await fetchPublicCached<any[]>('gallery');
+      const data = Array.isArray(resData) ? resData : [];
       setFolders(data);
       hasFoldersRef.current = data.length > 0;
       try {

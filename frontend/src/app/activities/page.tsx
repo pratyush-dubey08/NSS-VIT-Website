@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Calendar, MapPin, ArrowRight, Sparkles, CheckCircle, Clock, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
-import api from '@/lib/axios';
+import { fetchPublicCached } from '@/lib/axios';
 import { getImageUrl, getActivityFallbackBanner } from '@/lib/utils';
 
 export default function ActivitiesPage() {
@@ -32,7 +32,7 @@ export default function ActivitiesPage() {
     try {
       setError(null);
       if (!hasActivitiesRef.current) setLoading(true);
-      const { data } = await api.get('/activities');
+      const data = await fetchPublicCached<any>('activities');
       const list = Array.isArray(data) ? data : (data?.activities || []);
       setActivities(list);
       hasActivitiesRef.current = list.length > 0;
