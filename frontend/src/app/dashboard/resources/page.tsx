@@ -41,7 +41,21 @@ export default function VolunteerResources() {
     ? process.env.NEXT_PUBLIC_API_URL.replace('/api', '') 
     : 'https://nss-vit-website.onrender.com';
 
-  const activeForms = volunteerForms.filter(f => f.isActive);
+  const userBatch = (() => {
+    const b = user?.batch ? String(user.batch).trim() : '';
+    if (b) return b;
+    const m = user?.registrationNumber ? String(user.registrationNumber).trim().match(/^(\d{2})/) : null;
+    return m ? `20${m[1]}` : '';
+  })();
+
+  const isVisibleForMyBatch = (item: any) => {
+    const targets = Array.isArray(item?.targetBatches) ? item.targetBatches.filter(Boolean) : [];
+    if (targets.length === 0) return true;
+    return Boolean(userBatch && targets.includes(userBatch));
+  };
+
+  const activeForms = volunteerForms.filter(f => f.isActive && isVisibleForMyBatch(f));
+  const visibleResources = resources.filter(isVisibleForMyBatch);
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-10">
@@ -151,19 +165,19 @@ export default function VolunteerResources() {
             <div className="w-10 h-10 border-3 border-nss-blue border-t-transparent rounded-full animate-spin mb-3"></div>
             <p className="font-bold text-sm">Loading Resources...</p>
           </div>
-        ) : resources.length === 0 ? (
+        ) : visibleResources.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-3xl border border-gray-100 shadow-sm p-8 max-w-lg mx-auto">
             <div className="w-14 h-14 bg-blue-50 text-nss-blue rounded-full flex items-center justify-center mx-auto mb-3">
               <FileText size={24} />
             </div>
-            <h3 className="text-lg font-bold text-gray-900 mb-1">No Documents Uploaded Yet</h3>
+            <h3 className="text-lg font-bold text-gray-900 mb-1">No Documents Available for Your Batch</h3>
             <p className="text-gray-500 text-xs">
               Check back later. When documents are published by the NSS office, they will appear here.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {resources.map((res) => {
+            {visibleResources.map((res) => {
               const fileLink = res.fileUrl?.startsWith('http') 
                 ? res.fileUrl 
                 : `${backendUrl}${res.fileUrl || ''}`;

@@ -14,6 +14,7 @@ export interface IVolunteerForm extends Document {
   googleFormUrl: string;
   deadline?: Date;
   isActive: boolean;
+  targetBatches?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -32,7 +33,8 @@ const VolunteerFormSchema = new Schema<IVolunteerForm>(
     descriptionColor: { type: String, default: '#4b5563' },
     googleFormUrl: { type: String, required: true },
     deadline: { type: Date },
-    isActive: { type: Boolean, default: true }
+    isActive: { type: Boolean, default: true },
+    targetBatches: { type: [String], default: [] }
   },
   { timestamps: true }
 );

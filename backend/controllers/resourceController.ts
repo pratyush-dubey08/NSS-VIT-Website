@@ -1,15 +1,60 @@
 import { Request, Response } from 'express';
 import Resource from '../models/Resource';
+import User from '../models/User';
 import { v2 as cloudinary } from 'cloudinary';
 import fs from 'fs';
 import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
 
+function normalizeBatches(input: any): string[] {
+  let arr = input;
+  if (typeof input === 'string') {
+    try {
+      arr = JSON.parse(input);
+    } catch {
+      arr = input.split(',');
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  return Array.from(
+    new Set(arr.map((b: any) => String(b || '').trim()).filter(Boolean))
+  );
+}
+
+function resolveBatch(batch?: string, regNo?: string): string {
+  const clean = batch ? String(batch).trim() : '';
+  if (clean) return clean;
+  const regMatch = regNo ? String(regNo).trim().match(/^(\d{2})/) : null;
+  return regMatch ? `20${regMatch[1]}` : '';
+}
+
 export const getResources = async (req: Request, res: Response) => {
   try {
+    const userRole = (req as any).user?.role;
+    const userId = (req as any).user?.userId;
+    const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'PROGRAM_OFFICER';
+
     const entry = await getOrFetchEntry('resources:list', 60_000, async () => {
       return Resource.find().sort({ createdAt: -1 }).lean();
     });
-    sendCachedEntry(req, res, entry);
+
+    if (isAdmin) {
+      return sendCachedEntry(req, res, entry, 'no-cache');
+    }
+
+    let userBatch = '';
+    if (userId) {
+      const u = await User.findById(userId).select('batch registrationNumber').lean();
+      userBatch = resolveBatch(u?.batch, u?.registrationNumber);
+    }
+
+    const filtered = (entry.value as any[]).filter((r: any) => {
+      const targets = Array.isArray(r.targetBatches) ? r.targetBatches.filter(Boolean) : [];
+      if (targets.length === 0) return true;
+      return Boolean(userBatch && targets.includes(userBatch));
+    });
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json(filtered);
   } catch (error) {
     console.error('Error fetching resources:', error);
     res.status(500).json({ message: 'Error fetching resources' });
@@ -18,7 +63,7 @@ export const getResources = async (req: Request, res: Response) => {
 
 export const createResource = async (req: Request, res: Response) => {
   try {
-    let { title, category, fileUrl } = req.body;
+    let { title, category, fileUrl, targetBatches } = req.body;
 
     // If file uploaded directly via multipart form
     if (req.file) {
@@ -75,7 +120,8 @@ export const createResource = async (req: Request, res: Response) => {
     const resource = new Resource({
       title,
       category: category || 'document',
-      fileUrl
+      fileUrl,
+      targetBatches: normalizeBatches(targetBatches)
     });
 
     await resource.save();
@@ -84,6 +130,28 @@ export const createResource = async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error creating resource:', error);
     res.status(500).json({ message: 'Error creating resource' });
+  }
+};
+
+export const updateResource = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const updateData: any = {};
+    if (req.body.title !== undefined) updateData.title = req.body.title;
+    if (req.body.category !== undefined) updateData.category = req.body.category;
+    if (req.body.targetBatches !== undefined) {
+      updateData.targetBatches = normalizeBatches(req.body.targetBatches);
+    }
+
+    const updated = await Resource.findByIdAndUpdate(id, updateData, { new: true });
+    if (!updated) {
+      return res.status(404).json({ message: 'Resource not found' });
+    }
+    invalidateCache('resources:');
+    res.status(200).json(updated);
+  } catch (error) {
+    console.error('Error updating resource:', error);
+    res.status(500).json({ message: 'Error updating resource' });
   }
 };
 

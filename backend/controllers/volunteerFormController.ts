@@ -1,17 +1,53 @@
 import { Request, Response } from 'express';
 import VolunteerForm from '../models/VolunteerForm';
+import User from '../models/User';
 import { getOrFetchEntry, sendCachedEntry, invalidateCache } from '../utils/cache';
+
+function normalizeBatches(input: any): string[] {
+  if (!Array.isArray(input)) return [];
+  return Array.from(
+    new Set(input.map((b: any) => String(b || '').trim()).filter(Boolean))
+  );
+}
+
+function resolveBatch(batch?: string, regNo?: string): string {
+  const clean = batch ? String(batch).trim() : '';
+  if (clean) return clean;
+  const regMatch = regNo ? String(regNo).trim().match(/^(\d{2})/) : null;
+  return regMatch ? `20${regMatch[1]}` : '';
+}
 
 export const getVolunteerForms = async (req: Request, res: Response) => {
   try {
     const userRole = (req as any).user?.role;
+    const userId = (req as any).user?.userId;
     const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'PROGRAM_OFFICER';
-    const cacheKey = isAdmin ? 'volunteerForms:admin' : 'volunteerForms:public';
-    const entry = await getOrFetchEntry(cacheKey, 60_000, async () => {
-      const query: any = isAdmin ? {} : { isActive: true };
-      return VolunteerForm.find(query).sort({ createdAt: -1 }).lean();
+
+    if (isAdmin) {
+      const entry = await getOrFetchEntry('volunteerForms:admin', 60_000, async () => {
+        return VolunteerForm.find().sort({ createdAt: -1 }).lean();
+      });
+      return sendCachedEntry(req, res, entry, 'no-cache');
+    }
+
+    const entry = await getOrFetchEntry('volunteerForms:public', 60_000, async () => {
+      return VolunteerForm.find({ isActive: true }).sort({ createdAt: -1 }).lean();
     });
-    sendCachedEntry(req, res, entry, isAdmin ? 'no-cache' : 'public, max-age=15, stale-while-revalidate=60');
+
+    let userBatch = '';
+    if (userId) {
+      const u = await User.findById(userId).select('batch registrationNumber').lean();
+      userBatch = resolveBatch(u?.batch, u?.registrationNumber);
+    }
+
+    const filtered = (entry.value as any[]).filter((f: any) => {
+      const targets = Array.isArray(f.targetBatches) ? f.targetBatches.filter(Boolean) : [];
+      if (targets.length === 0) return true; // Visible to all batches
+      return Boolean(userBatch && targets.includes(userBatch));
+    });
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json(filtered);
   } catch (error) {
     console.error('Error fetching volunteer forms:', error);
     res.status(500).json({ message: 'Error fetching volunteer forms' });
@@ -33,7 +69,8 @@ export const createVolunteerForm = async (req: Request, res: Response) => {
       descriptionColor,
       googleFormUrl,
       deadline,
-      isActive
+      isActive,
+      targetBatches
     } = req.body;
 
     if (!title || !googleFormUrl) {
@@ -53,7 +90,8 @@ export const createVolunteerForm = async (req: Request, res: Response) => {
       descriptionColor: descriptionColor || '#4b5563',
       googleFormUrl,
       deadline: deadline ? new Date(deadline) : undefined,
-      isActive: isActive !== undefined ? Boolean(isActive) : true
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
+      targetBatches: normalizeBatches(targetBatches)
     });
 
     await form.save();
@@ -71,6 +109,9 @@ export const updateVolunteerForm = async (req: Request, res: Response) => {
     const updateData = { ...req.body };
     if (updateData.deadline) {
       updateData.deadline = new Date(updateData.deadline);
+    }
+    if (updateData.targetBatches !== undefined) {
+      updateData.targetBatches = normalizeBatches(updateData.targetBatches);
     }
 
     const updated = await VolunteerForm.findByIdAndUpdate(id, updateData, { new: true });

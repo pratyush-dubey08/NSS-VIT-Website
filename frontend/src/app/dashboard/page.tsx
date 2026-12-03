@@ -43,10 +43,21 @@ export default function VolunteerDashboard() {
           });
           setRegisteredActivities(validRegs);
 
+          const resolveUserBatch = () => {
+            const b = user.batch ? String(user.batch).trim() : '';
+            if (b) return b;
+            const m = user.registrationNumber ? String(user.registrationNumber).trim().match(/^(\d{2})/) : null;
+            return m ? `20${m[1]}` : '';
+          };
+          const userBatch = resolveUserBatch();
+
           const now = new Date();
-          const pendingForms = (vfRes.data || []).filter((f: any) => 
-            f.isActive && (!f.deadline || new Date(f.deadline) >= now)
-          );
+          const pendingForms = (vfRes.data || []).filter((f: any) => {
+            if (!f.isActive || (f.deadline && new Date(f.deadline) < now)) return false;
+            const targets = Array.isArray(f.targetBatches) ? f.targetBatches.filter(Boolean) : [];
+            if (targets.length === 0) return true;
+            return Boolean(userBatch && targets.includes(userBatch));
+          });
           setActiveVolunteerForms(pendingForms);
 
         } catch (error) {

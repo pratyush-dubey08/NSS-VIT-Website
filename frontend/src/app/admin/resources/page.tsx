@@ -3,7 +3,7 @@
 import { compressImage } from '@/lib/imageCompressor';
 
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, FileText, Upload, Download, Sparkles, Link as LinkIcon, ExternalLink, Calendar, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2, FileText, Upload, Download, Sparkles, Link as LinkIcon, ExternalLink, Calendar, Clock, CheckCircle2, XCircle, Users, Check } from 'lucide-react';
 import api from '@/lib/axios';
 
 const COLOR_PRESETS = [
@@ -15,6 +15,103 @@ const COLOR_PRESETS = [
   { name: 'Crimson', value: '#dc2626' },
   { name: 'Purple', value: '#7c3aed' }
 ];
+
+interface BatchSelectorProps {
+  availableBatches: string[];
+  selectedBatches: string[]; // empty [] means All Batches
+  onChange: (next: string[]) => void;
+  compact?: boolean;
+}
+
+function BatchVisibilitySelector({ availableBatches, selectedBatches, onChange, compact = false }: BatchSelectorProps) {
+  const isAllMode = selectedBatches.length === 0;
+
+  const toggleBatch = (batch: string) => {
+    if (selectedBatches.includes(batch)) {
+      onChange(selectedBatches.filter((b) => b !== batch));
+    } else {
+      const next = [...selectedBatches, batch];
+      // If every available batch is manually checked, keep as specific list or let user toggle All Batches explicitly
+      onChange(next);
+    }
+  };
+
+  return (
+    <div className={compact ? 'p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2' : 'p-4 bg-slate-50/80 rounded-2xl border border-gray-200 space-y-3'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Users size={14} className="text-nss-blue" />
+          <span className="text-xs font-bold text-gray-800">
+            Batch Visibility (Kaunse Batch ko Dikhega)
+          </span>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-white border border-gray-200 p-0.5 gap-1">
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              isAllMode
+                ? 'bg-nss-blue text-white shadow-2xs'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Select All Batches
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (isAllMode && availableBatches.length > 0) {
+                onChange([availableBatches[0]]);
+              }
+            }}
+            className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              !isAllMode
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Specific Batch(es)
+          </button>
+        </div>
+      </div>
+
+      {!isAllMode ? (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {availableBatches.map((batch) => {
+            const active = selectedBatches.includes(batch);
+            return (
+              <button
+                key={batch}
+                type="button"
+                onClick={() => toggleBatch(batch)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                    : 'bg-white text-gray-700 border-gray-200 hover:border-indigo-300'
+                }`}
+              >
+                {active && <Check size={12} />}
+                <span>{batch} Batch</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => onChange([...availableBatches])}
+            className="text-[11px] font-bold text-nss-blue hover:underline ml-1 cursor-pointer"
+          >
+            Check All
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-emerald-700 font-semibold">
+          Visible to all volunteer batches ({availableBatches.join(', ')}).
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function AdminResources() {
   const [activeTab, setActiveTab] = useState<'forms' | 'files'>('forms');
@@ -49,11 +146,39 @@ export default function AdminResources() {
 
   const [googleFormUrl, setGoogleFormUrl] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [formTargetBatches, setFormTargetBatches] = useState<string[]>([]);
+  const [fileTargetBatches, setFileTargetBatches] = useState<string[]>([]);
+  const [availableBatches, setAvailableBatches] = useState<string[]>(['2026', '2025', '2024']);
+
+  // Inline batch editing for existing forms & resources
+  const [editingFormBatchesId, setEditingFormBatchesId] = useState<string | null>(null);
+  const [editingFormBatchesDraft, setEditingFormBatchesDraft] = useState<string[]>([]);
+  const [editingFileBatchesId, setEditingFileBatchesId] = useState<string | null>(null);
+  const [editingFileBatchesDraft, setEditingFileBatchesDraft] = useState<string[]>([]);
 
   useEffect(() => {
     fetchResources();
     fetchVolunteerForms();
+    fetchAvailableBatches();
   }, []);
+
+  const fetchAvailableBatches = async () => {
+    try {
+      const { data } = await api.get('/users');
+      if (Array.isArray(data)) {
+        const set = new Set<string>(['2026', '2025', '2024']);
+        data.forEach((v: any) => {
+          const b = v?.batch ? String(v.batch).trim() : '';
+          if (b) set.add(b);
+        });
+        setAvailableBatches(
+          Array.from(set).sort((a, b) => (parseInt(b) || 0) - (parseInt(a) || 0))
+        );
+      }
+    } catch {
+      // Keep default batches fallback
+    }
+  };
 
   const fetchResources = async () => {
     try {
@@ -135,13 +260,15 @@ export default function AdminResources() {
       await api.post('/resources', {
         title: fileTitle.trim(),
         category: category || 'document',
-        fileUrl: finalFileUrl
+        fileUrl: finalFileUrl,
+        targetBatches: fileTargetBatches
       });
 
       setUploadProgress(100);
       setFileTitle('');
       setFile(null);
       setDirectUrl('');
+      setFileTargetBatches([]);
 
       const fileInput = document.getElementById('resource-file-input') as HTMLInputElement;
       if (fileInput) fileInput.value = '';
@@ -191,13 +318,15 @@ export default function AdminResources() {
         descriptionColor,
         googleFormUrl: googleFormUrl.trim(),
         deadline: deadline ? new Date(deadline).toISOString() : undefined,
-        isActive: true
+        isActive: true,
+        targetBatches: formTargetBatches
       });
 
       setFormTitle('');
       setFormDescription('');
       setGoogleFormUrl('');
       setDeadline('');
+      setFormTargetBatches([]);
       fetchVolunteerForms();
       alert('✓ Volunteer Form published successfully! It will now appear on Volunteer Resources and Dashboard.');
     } catch (err: any) {
@@ -225,6 +354,38 @@ export default function AdminResources() {
     } catch (err) {
       console.error(err);
     }
+  };
+
+  const handleSaveFormBatches = async (formId: string) => {
+    try {
+      await api.put(`/volunteer-forms/${formId}`, { targetBatches: editingFormBatchesDraft });
+      setVolunteerForms((prev) =>
+        prev.map((f) => (f._id === formId ? { ...f, targetBatches: editingFormBatchesDraft } : f))
+      );
+      setEditingFormBatchesId(null);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to update batch visibility');
+    }
+  };
+
+  const handleSaveFileBatches = async (resId: string) => {
+    try {
+      await api.put(`/resources/${resId}`, { targetBatches: editingFileBatchesDraft });
+      setResources((prev) =>
+        prev.map((r) => (r._id === resId ? { ...r, targetBatches: editingFileBatchesDraft } : r))
+      );
+      setEditingFileBatchesId(null);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to update batch visibility');
+    }
+  };
+
+  const formatBatchesBadge = (batches?: string[]) => {
+    const clean = Array.isArray(batches) ? batches.filter(Boolean) : [];
+    if (clean.length === 0) return 'All Batches';
+    return `Batch ${clean.join(', ')}`;
   };
 
   return (
@@ -433,11 +594,23 @@ export default function AdminResources() {
                 </div>
               </div>
 
+              {/* Batch Visibility Selector */}
+              <BatchVisibilitySelector
+                availableBatches={availableBatches}
+                selectedBatches={formTargetBatches}
+                onChange={setFormTargetBatches}
+              />
+
               {/* Live Preview Card */}
               {(formTitle || formDescription) && (
                 <div className="p-4 bg-slate-50 border border-gray-200 rounded-2xl space-y-2">
-                  <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                    Live Volunteer View Preview:
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                      Live Volunteer View Preview:
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      Visible to: {formatBatchesBadge(formTargetBatches)}
+                    </span>
                   </div>
                   <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-2xs space-y-2">
                     <h4
@@ -520,15 +693,24 @@ export default function AdminResources() {
                             {vf.title}
                           </h4>
 
-                          <span className={'px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ' + (
-                            !vf.isActive
-                              ? 'bg-gray-100 text-gray-600'
-                              : isExpired
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                          )}>
-                            {!vf.isActive ? 'Inactive' : isExpired ? 'Expired' : 'Active'}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className={'px-2.5 py-0.5 rounded-full text-[10px] font-bold ' + (
+                              Array.isArray(vf.targetBatches) && vf.targetBatches.length > 0
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-blue-50 text-nss-blue border border-blue-100'
+                            )}>
+                              {formatBatchesBadge(vf.targetBatches)}
+                            </span>
+                            <span className={'px-2.5 py-0.5 rounded-full text-[10px] font-bold ' + (
+                              !vf.isActive
+                                ? 'bg-gray-100 text-gray-600'
+                                : isExpired
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                            )}>
+                              {!vf.isActive ? 'Inactive' : isExpired ? 'Expired' : 'Active'}
+                            </span>
+                          </div>
                         </div>
 
                         {vf.description && (
@@ -551,9 +733,36 @@ export default function AdminResources() {
                             <span>Deadline: {new Date(vf.deadline).toLocaleString()}</span>
                           </div>
                         )}
+
+                        {editingFormBatchesId === vf._id && (
+                          <div className="pt-2 space-y-2">
+                            <BatchVisibilitySelector
+                              availableBatches={availableBatches}
+                              selectedBatches={editingFormBatchesDraft}
+                              onChange={setEditingFormBatchesDraft}
+                              compact
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingFormBatchesId(null)}
+                                className="px-2.5 py-1 text-xs font-bold rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveFormBatches(vf._id)}
+                                className="px-3 py-1 text-xs font-bold rounded-lg bg-nss-blue text-white hover:bg-blue-900 cursor-pointer"
+                              >
+                                Save Batches
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
-                      <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                         <a
                           href={vf.googleFormUrl}
                           target="_blank"
@@ -564,6 +773,16 @@ export default function AdminResources() {
                         </a>
 
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingFormBatchesId(vf._id);
+                              setEditingFormBatchesDraft(Array.isArray(vf.targetBatches) ? vf.targetBatches : []);
+                            }}
+                            className="px-2.5 py-1 text-xs font-bold rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 cursor-pointer"
+                          >
+                            Batches
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleToggleFormStatus(vf)}
@@ -684,6 +903,12 @@ export default function AdminResources() {
                     </div>
                   </div>
                 )}
+
+                <BatchVisibilitySelector
+                  availableBatches={availableBatches}
+                  selectedBatches={fileTargetBatches}
+                  onChange={setFileTargetBatches}
+                />
               </div>
 
               <div className="md:col-span-2 flex justify-end mt-2">
@@ -713,42 +938,90 @@ export default function AdminResources() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {resources.map((res) => (
-                <div key={res._id} className="bg-white p-4 rounded-xl border border-gray-100 shadow-2xs flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-nss-blue">
-                      <FileText size={18} />
+                <div key={res._id} className="bg-white p-4 rounded-xl border border-gray-100 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-nss-blue">
+                        <FileText size={18} />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-xs text-gray-900 line-clamp-1">{res.title}</h4>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <p className="text-[10px] text-gray-400 uppercase font-bold">{res.category}</p>
+                          <span className={'px-2 py-0.5 rounded-full text-[10px] font-bold ' + (
+                            Array.isArray(res.targetBatches) && res.targetBatches.length > 0
+                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                              : 'bg-blue-50 text-nss-blue border border-blue-100'
+                          )}>
+                            {formatBatchesBadge(res.targetBatches)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-bold text-xs text-gray-900 line-clamp-1">{res.title}</h4>
-                      <p className="text-[10px] text-gray-400 uppercase font-bold">{res.category}</p>
+                    
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFileBatchesId(res._id);
+                          setEditingFileBatchesDraft(Array.isArray(res.targetBatches) ? res.targetBatches : []);
+                        }}
+                        className="px-2.5 py-1 bg-indigo-50/70 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg hover:bg-indigo-100 cursor-pointer"
+                      >
+                        Batches
+                      </button>
+                      <a 
+                        href={res.fileUrl && res.fileUrl.includes('cloudinary.com') && res.fileUrl.endsWith('.pdf') ? res.fileUrl.replace(/\.pdf$/, '.jpg') : res.fileUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 bg-gray-100 text-gray-700 text-xs font-bold rounded-lg hover:bg-gray-200"
+                      >
+                        View
+                      </a>
+                      <a 
+                        href={res.fileUrl} 
+                        download={res.title || 'nss-resource.pdf'}
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 bg-blue-50 text-nss-blue text-xs font-bold rounded-lg hover:bg-blue-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download size={12} /> Download
+                      </a>
+                      <button 
+                        onClick={() => handleDeleteResource(res._id)}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </div>
-                  
-                  <div className="flex items-center gap-2">
-                    <a 
-                      href={res.fileUrl && res.fileUrl.includes('cloudinary.com') && res.fileUrl.endsWith('.pdf') ? res.fileUrl.replace(/\.pdf$/, '.jpg') : res.fileUrl} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 bg-gray-100 text-gray-700 text-xs font-bold rounded-lg hover:bg-gray-200"
-                    >
-                      View
-                    </a>
-                    <a 
-                      href={res.fileUrl} 
-                      download={res.title || 'nss-resource.pdf'}
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 bg-blue-50 text-nss-blue text-xs font-bold rounded-lg hover:bg-blue-100 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Download size={12} /> Download
-                    </a>
-                    <button 
-                      onClick={() => handleDeleteResource(res._id)}
-                      className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
+
+                  {editingFileBatchesId === res._id && (
+                    <div className="pt-2 space-y-2 border-t border-gray-100">
+                      <BatchVisibilitySelector
+                        availableBatches={availableBatches}
+                        selectedBatches={editingFileBatchesDraft}
+                        onChange={setEditingFileBatchesDraft}
+                        compact
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingFileBatchesId(null)}
+                          className="px-2.5 py-1 text-xs font-bold rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveFileBatches(res._id)}
+                          className="px-3 py-1 text-xs font-bold rounded-lg bg-nss-blue text-white hover:bg-blue-900 cursor-pointer"
+                        >
+                          Save Batches
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
