@@ -4,7 +4,12 @@ import bcrypt from 'bcryptjs';
 import User, { Role } from '../models/User';
 import { OAuth2Client } from 'google-auth-library';
 
-const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID ||
+  '1010502569127-uh45dgnuvlbi8188uthp6t55uac19tcf.apps.googleusercontent.com';
+const client = new OAuth2Client(GOOGLE_CLIENT_ID);
+
+const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const loginUser = async (req: Request, res: Response) => {
   try {
@@ -23,7 +28,7 @@ export const loginUser = async (req: Request, res: Response) => {
         return res.status(403).json({ message: 'Critical Security Alert: Unauthorized email address.' });
       }
 
-      user = await User.findOne({ email: 'nss@vitbhopal.ac.in' });
+      user = await User.findOne({ email: 'nss@vitbhopal.ac.in' }).lean();
       if (!user) {
         return res.status(401).json({ message: 'Invalid admin credentials' });
       }
@@ -39,7 +44,7 @@ export const loginUser = async (req: Request, res: Response) => {
 
       const normalizedRegNo = registrationNumber.trim().toUpperCase();
 
-      user = await User.findOne({ registrationNumber: normalizedRegNo });
+      user = await User.findOne({ registrationNumber: normalizedRegNo }).select('-password').lean();
 
       if (!user) {
         return res.status(404).json({ message: 'Volunteer not found with this Registration Number. Please verify your registration number or contact the coordinator.' });
@@ -106,7 +111,7 @@ export const googleLoginUser = async (req: Request, res: Response) => {
 
     const ticket = await client.verifyIdToken({
       idToken: token,
-      audience: process.env.GOOGLE_CLIENT_ID,
+      audience: GOOGLE_CLIENT_ID,
     });
     
     const payload = ticket.getPayload();
@@ -114,15 +119,35 @@ export const googleLoginUser = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Invalid Google token payload' });
     }
 
-    const email = payload.email.toLowerCase();
+    const email = payload.email.trim().toLowerCase();
 
     // Verify it's a college email
     if (!email.endsWith('@vitbhopal.ac.in')) {
       return res.status(403).json({ message: 'Only @vitbhopal.ac.in emails are allowed' });
     }
 
-    // Find user in DB
-    const user = await User.findOne({ email });
+    // Find user in DB (exact match first, then case-insensitive email, then regNo fallback if email not set yet)
+    let user = await User.findOne({ email }).select('-password').lean();
+    if (!user) {
+      user = await User.findOne({
+        email: { $regex: new RegExp(`^${escapeRegex(email)}$`, 'i') }
+      }).select('-password').lean();
+    }
+    if (!user) {
+      const localPart = email.split('@')[0] || '';
+      const regMatch = localPart.match(/(\d{2}[a-z]{2,5}\d{4,5})$/i);
+      if (regMatch) {
+        const extractedRegNo = regMatch[1].toUpperCase();
+        const regUser = await User.findOne({ registrationNumber: extractedRegNo }).select('-password').lean();
+        if (regUser && (!regUser.email || regUser.email.trim().toLowerCase() === email)) {
+          if (!regUser.email) {
+            await User.updateOne({ _id: regUser._id }, { $set: { email } }).catch(() => {});
+            regUser.email = email;
+          }
+          user = regUser;
+        }
+      }
+    }
     
     if (!user) {
       return res.status(404).json({ message: 'Volunteer not found in database. Please contact the administrator.' });

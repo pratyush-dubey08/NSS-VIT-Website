@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import GalleryFolder from '../models/GalleryFolder';
+import { getOrFetch, invalidateCache } from '../utils/cache';
 
 // Create a new folder
 export const createFolder = async (req: Request, res: Response) => {
@@ -19,6 +20,7 @@ export const createFolder = async (req: Request, res: Response) => {
     });
 
     await folder.save();
+    invalidateCache('gallery:');
     res.status(201).json(folder);
   } catch (error) {
     res.status(500).json({ message: 'Error creating folder', error });
@@ -28,7 +30,10 @@ export const createFolder = async (req: Request, res: Response) => {
 // Get all folders
 export const getFolders = async (req: Request, res: Response) => {
   try {
-    const folders = await GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 });
+    const folders = await getOrFetch('gallery:list', 60_000, async () => {
+      return GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 }).lean();
+    });
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
     res.status(200).json(folders);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching folders', error });
@@ -38,10 +43,13 @@ export const getFolders = async (req: Request, res: Response) => {
 // Get single folder
 export const getFolderById = async (req: Request, res: Response) => {
   try {
-    const folder = await GalleryFolder.findById(req.params.id);
+    const folder = await getOrFetch(`gallery:${req.params.id}`, 60_000, async () => {
+      return GalleryFolder.findById(req.params.id).lean();
+    });
     if (!folder) {
       return res.status(404).json({ message: 'Folder not found' });
     }
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
     res.status(200).json(folder);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching folder', error });
@@ -63,6 +71,7 @@ export const updateFolder = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Folder not found' });
     }
     
+    invalidateCache('gallery:');
     res.status(200).json(folder);
   } catch (error) {
     res.status(500).json({ message: 'Error updating folder', error });
@@ -76,6 +85,7 @@ export const deleteFolder = async (req: Request, res: Response) => {
     if (!folder) {
       return res.status(404).json({ message: 'Folder not found' });
     }
+    invalidateCache('gallery:');
     res.status(200).json({ message: 'Folder deleted successfully' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting folder', error });
@@ -103,6 +113,7 @@ export const addImages = async (req: Request, res: Response) => {
 
     folder.images.push(...validImages);
     await folder.save();
+    invalidateCache('gallery:');
 
     res.status(200).json(folder);
   } catch (error) {
@@ -132,6 +143,7 @@ export const removeImage = async (req: Request, res: Response) => {
     }
 
     await folder.save();
+    invalidateCache('gallery:');
     res.status(200).json(folder);
   } catch (error) {
     res.status(500).json({ message: 'Error removing image', error });

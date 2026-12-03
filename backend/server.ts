@@ -18,6 +18,11 @@ import volunteerFormRoutes from './routes/volunteerFormRoutes';
 import contactRoutes from './routes/contactRoutes';
 import attendanceIssueRoutes from './routes/attendanceIssueRoutes';
 import galleryRoutes from './routes/galleryRoutes';
+import Activity from './models/Activity';
+import GalleryFolder from './models/GalleryFolder';
+import VolunteerForm from './models/VolunteerForm';
+import Resource from './models/Resource';
+import { getOrFetch } from './utils/cache';
 
 dotenv.config();
 
@@ -53,28 +58,46 @@ app.use(
   })
 );
 
-// Strict Rate Limiting: Brute Force & DoS Protection
+// Rate Limiting tuned for 500+ concurrent campus users sharing NAT Wi-Fi IPs
 const generalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 500, // Limit each IP to 500 requests per 15 minutes
+  max: 25000, // Support thousands of campus users behind shared institutional NAT IPs
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Too many requests from this IP, please try again after 15 minutes.' }
+  skip: (req) =>
+    req.method === 'GET' &&
+    (req.path.startsWith('/activities') ||
+      req.path.startsWith('/gallery') ||
+      req.path.startsWith('/resources') ||
+      req.path.startsWith('/volunteer-forms') ||
+      req.path.startsWith('/users/public') ||
+      req.path.startsWith('/forms/schema')),
+  message: { message: 'Too many requests from this network, please try again shortly.' }
 });
 
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 25, // Limit login attempts to 25 per 15 minutes per IP
+const adminAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40, // Strict brute-force protection for Admin password logins
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Too many authentication attempts. Please try again after 15 minutes.' }
+  skip: (req) => !req.body?.isAdminLogin,
+  message: { message: 'Too many admin login attempts. Please try again after 15 minutes.' }
+});
+
+const volunteerAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5000, // Allow 500+ simultaneous volunteer logins from campus Wi-Fi
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'High login traffic right now. Please wait a moment and try again.' }
 });
 
 app.use('/api', generalApiLimiter);
-app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/login', adminAuthLimiter, volunteerAuthLimiter);
+app.use('/api/auth/google', volunteerAuthLimiter);
 const contactLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10, // Max 10 messages per 15 minutes per IP
+  max: 100, // Support multiple campus users submitting contact queries
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many contact messages submitted. Please try again after 15 minutes.' }
@@ -87,6 +110,9 @@ app.use('/api/contact', contactLimiter);
 const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:3001',
+  'http://localhost',
+  'capacitor://localhost',
+  'https://nssunitvit.vercel.app',
   'https://nss-vit-website.onrender.com',
   ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : [])
 ];
@@ -121,15 +147,40 @@ app.use(
   express.static(uploadDir)
 );
 
-// MongoDB Connection with optimized pooling
+// MongoDB Connection with high-concurrency pooling (500+ simultaneous users)
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/nss-vit-bhopal';
 
 mongoose.connect(MONGODB_URI, {
-  maxPoolSize: 10,
+  maxPoolSize: 100,
+  minPoolSize: 10,
+  maxIdleTimeMS: 30000,
+  waitQueueTimeoutMS: 15000,
   serverSelectionTimeoutMS: 10000,
   socketTimeoutMS: 45000,
 })
-  .then(() => console.log('✅ Connected securely to MongoDB'))
+  .then(async () => {
+    console.log('✅ Connected securely to MongoDB');
+    // Pre-warm critical public caches immediately on boot so first visitors get instant responses
+    try {
+      await Promise.all([
+        getOrFetch('activities:list', 60_000, () =>
+          Activity.find().populate('eventManagers', 'name registrationNumber email department batch').sort({ date: -1 }).lean()
+        ),
+        getOrFetch('gallery:list', 60_000, () =>
+          GalleryFolder.find().sort({ eventDate: -1, createdAt: -1 }).lean()
+        ),
+        getOrFetch('volunteerForms:public', 60_000, () =>
+          VolunteerForm.find({ isActive: true }).sort({ createdAt: -1 }).lean()
+        ),
+        getOrFetch('resources:list', 60_000, () =>
+          Resource.find().sort({ createdAt: -1 }).lean()
+        ),
+      ]);
+      console.log('⚡ Public API caches pre-warmed');
+    } catch (warmErr) {
+      console.warn('Cache warm-up warning:', warmErr);
+    }
+  })
   .catch((err) => console.error('❌ MongoDB connection error:', err));
 
 // Routes
@@ -163,7 +214,10 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-// Start Server
-app.listen(port, () => {
+// Start Server with high-concurrency keep-alive tuning
+const server = app.listen(port, () => {
   console.log(`🚀 Server is running securely at http://localhost:${port}`);
 });
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.maxConnections = 2000;

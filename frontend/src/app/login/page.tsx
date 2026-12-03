@@ -43,7 +43,14 @@ export default function LoginPage() {
       login(data.user, data.token);
       router.push('/admin');
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Login failed. Please check your details.');
+      const backendMsg = err.response?.data?.message;
+      const isServerUnavailable = !err.response || err.response.status >= 500 || err.code === 'ECONNABORTED';
+      setError(
+        backendMsg ||
+          (isServerUnavailable
+            ? 'Server is waking up or handling high traffic. Please wait a few seconds and try again.'
+            : 'Login failed. Please check your details.')
+      );
     } finally {
       setLoading(false);
     }
@@ -57,7 +64,14 @@ export default function LoginPage() {
       login(data.user, data.token);
       router.push('/dashboard');
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Google Login failed. Are you a registered volunteer?');
+      const backendMsg = err.response?.data?.message;
+      const isServerUnavailable = !err.response || err.response.status >= 500 || err.code === 'ECONNABORTED';
+      setError(
+        backendMsg ||
+          (isServerUnavailable
+            ? 'Server is waking up or experiencing high load. Please tap Sign In again in a few seconds.'
+            : 'Google Login failed. Are you a registered volunteer?')
+      );
     } finally {
       setLoading(false);
     }

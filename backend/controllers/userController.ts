@@ -3,6 +3,7 @@ import Registration from '../models/Registration';
 import { Request, Response } from 'express';
 import User, { Role } from '../models/User';
 import bcrypt from 'bcryptjs';
+import { getOrFetch, invalidateCache } from '../utils/cache';
 
 // Get all volunteers with real-time attended events count
 export const getVolunteers = async (req: Request, res: Response) => {
@@ -63,13 +64,16 @@ export const getVolunteers = async (req: Request, res: Response) => {
   }
 };
 
-// Get public list of volunteers (only basic info, no-cache so newly added volunteers appear instantly)
+// Get public list of volunteers (cached with singleflight + auto-invalidated on writes)
 export const getPublicVolunteers = async (req: Request, res: Response) => {
   try {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    const volunteers = await User.find({ role: { $ne: Role.SUPER_ADMIN } })
-      .select('name registrationNumber batch phoneNumber gender residenceType')
-      .sort({ name: 1 });
+    const volunteers = await getOrFetch('users:public', 60_000, async () => {
+      return User.find({ role: { $ne: Role.SUPER_ADMIN } })
+        .select('name registrationNumber batch phoneNumber gender residenceType')
+        .sort({ name: 1 })
+        .lean();
+    });
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
     res.status(200).json(volunteers);
   } catch (error) {
     console.error('Error fetching public volunteers:', error);
@@ -116,6 +120,7 @@ export const addVolunteer = async (req: Request, res: Response) => {
       bunks: 0
     });
 
+    invalidateCache('users:');
     res.status(201).json(volunteer);
   } catch (error) {
     console.error('Error adding volunteer:', error);
@@ -174,6 +179,7 @@ export const bulkAddVolunteers = async (req: Request, res: Response) => {
     }
 
     const result = await User.insertMany(toInsert, { ordered: false });
+    invalidateCache('users:');
 
     res.status(201).json({ 
       message: `Successfully added ${result.length} volunteer(s).`,
@@ -183,6 +189,7 @@ export const bulkAddVolunteers = async (req: Request, res: Response) => {
     console.error('Error bulk adding volunteers:', error);
     // When ordered: false, duplicate keys throw error but non-duplicates are inserted
     if (error?.code === 11000 || error?.writeErrors?.length > 0) {
+      invalidateCache('users:');
       const insertedCount = error?.insertedDocs?.length || 0;
       return res.status(200).json({ 
         message: 'Volunteers imported. Existing duplicates (Reg No / Email) were skipped automatically.',
@@ -259,6 +266,7 @@ export const updateVolunteer = async (req: Request, res: Response) => {
     }
 
     await user.save();
+    invalidateCache('users:');
 
     res.status(200).json(user);
   } catch (error: any) {
@@ -321,6 +329,7 @@ export const bulkUpdateVolunteers = async (req: Request, res: Response) => {
         { _id: { $in: ids }, role: { $ne: Role.SUPER_ADMIN } },
         updateQuery
       );
+      invalidateCache('users:');
 
       return res.status(200).json({
         message: `Successfully updated ${result.modifiedCount} volunteer(s).`,
@@ -410,6 +419,10 @@ export const bulkUpdateVolunteers = async (req: Request, res: Response) => {
       });
     }
 
+    if (updatedCount > 0) {
+      invalidateCache('users:');
+    }
+
     return res.status(200).json({
       message: errors.length > 0
         ? `Updated ${updatedCount} volunteer(s), ${errors.length} failed.`
@@ -435,6 +448,7 @@ export const bulkDeleteVolunteers = async (req: Request, res: Response) => {
     const result = await User.deleteMany({ _id: { $in: ids }, role: { $ne: Role.SUPER_ADMIN } });
     // Cascade delete all event registrations for these volunteers
     await Registration.deleteMany({ userId: { $in: ids } });
+    invalidateCache('users:');
     res.status(200).json({ message: `${result.deletedCount} volunteers removed`, deletedCount: result.deletedCount });
   } catch (error) {
     console.error('Error bulk deleting volunteers:', error);
@@ -448,6 +462,7 @@ export const deleteVolunteer = async (req: Request, res: Response) => {
     await User.findByIdAndDelete(id);
     // Cascade delete all registrations across all activities for this volunteer
     await Registration.deleteMany({ userId: id });
+    invalidateCache('users:');
     res.status(200).json({ message: 'Volunteer removed and deleted from all activities' });
   } catch (error) {
     console.error('Error deleting volunteer:', error);
@@ -474,6 +489,7 @@ export const updateMyProfile = async (req: Request, res: Response) => {
     if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
 
     await user.save();
+    invalidateCache('users:');
 
     res.status(200).json(user);
   } catch (error) {

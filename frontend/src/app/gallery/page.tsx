@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, Suspense, useMemo } from 'react';
+import { useState, useEffect, Suspense, useMemo, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FolderOpen, ArrowLeft, Image as ImageIcon, Loader2, ArrowRight, Play, Video, ExternalLink, Sparkles, BookOpen } from 'lucide-react';
+import { FolderOpen, ArrowLeft, Image as ImageIcon, Loader2, ArrowRight, Play, Video, ExternalLink, Sparkles, BookOpen, RefreshCw } from 'lucide-react';
 import api from '@/lib/axios';
 import Link from 'next/link';
 import { getImageUrl } from '@/lib/utils';
@@ -108,28 +108,37 @@ function GalleryContent() {
     return [];
   });
   const [isLoading, setIsLoading] = useState(folders.length === 0);
+  const [fetchError, setFetchError] = useState(false);
+  const hasFoldersRef = useRef(folders.length > 0);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(categoryParam);
 
-  useEffect(() => {
-    const fetchFolders = async () => {
+  const fetchFolders = useCallback(async () => {
+    try {
+      setFetchError(false);
+      if (!hasFoldersRef.current) setIsLoading(true);
+      const response = await api.get('/gallery');
+      const data = Array.isArray(response.data) ? response.data : [];
+      setFolders(data);
+      hasFoldersRef.current = data.length > 0;
       try {
-        const response = await api.get('/gallery');
-        setFolders(response.data);
-        try {
-          sessionStorage.setItem('all_gallery_folders', JSON.stringify(response.data));
-          // Pre-cache individual albums for instant 0ms open
-          for (const f of response.data) {
-            sessionStorage.setItem(`cached_album_${f._id}`, JSON.stringify(f));
-          }
-        } catch (e) {}
-      } catch (error) {
-        console.error('Failed to fetch gallery folders', error);
-      } finally {
-        setIsLoading(false);
+        sessionStorage.setItem('all_gallery_folders', JSON.stringify(data));
+        for (const f of data) {
+          sessionStorage.setItem(`cached_album_${f._id}`, JSON.stringify(f));
+        }
+      } catch (e) {}
+    } catch (error) {
+      console.error('Failed to fetch gallery folders', error);
+      if (!hasFoldersRef.current) {
+        setFetchError(true);
       }
-    };
-    fetchFolders();
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchFolders();
+  }, [fetchFolders]);
 
   // Sync state with URL parameter (crucial for Back button retention)
   useEffect(() => {
@@ -243,6 +252,20 @@ function GalleryContent() {
 
       {/* Main Content Area */}
       <section className="container mx-auto px-4 pt-2 pb-12 max-w-6xl">
+        {fetchError && folders.length === 0 && (
+          <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 max-w-5xl mx-auto">
+            <p className="text-xs sm:text-sm font-semibold text-amber-900">
+              Gallery albums are still loading from the server. Click Retry if albums do not appear.
+            </p>
+            <button
+              type="button"
+              onClick={fetchFolders}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-nss-blue hover:bg-blue-800 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              <RefreshCw size={14} /> Reload Albums
+            </button>
+          </div>
+        )}
         {isLoading ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-nss-blue" size={40} /></div>
         ) : (

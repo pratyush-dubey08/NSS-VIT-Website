@@ -1,38 +1,57 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Calendar, MapPin, ArrowRight, Sparkles, CheckCircle, Clock } from 'lucide-react';
+import { Search, Calendar, MapPin, ArrowRight, Sparkles, CheckCircle, Clock, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import api from '@/lib/axios';
 import { getImageUrl, getActivityFallbackBanner } from '@/lib/utils';
 
 export default function ActivitiesPage() {
   const [searchQuery, setSearchQuery] = useState('');
-  const [activities, setActivities] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [activities, setActivities] = useState<any[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = sessionStorage.getItem('nss_activities_cache');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [loading, setLoading] = useState(activities.length === 0);
   const [error, setError] = useState<string | null>(null);
+  const hasActivitiesRef = useRef(activities.length > 0);
   
   // Tab filter: 'open' (Open for Registration) or 'completed' (Completed Activities)
   const [activeTab, setActiveTab] = useState<'open' | 'completed'>('open');
 
-  const fetchActivities = async () => {
+  const fetchActivities = useCallback(async () => {
     try {
-      setLoading(true);
       setError(null);
+      if (!hasActivitiesRef.current) setLoading(true);
       const { data } = await api.get('/activities');
-      setActivities(Array.isArray(data) ? data : (data?.activities || []));
+      const list = Array.isArray(data) ? data : (data?.activities || []);
+      setActivities(list);
+      hasActivitiesRef.current = list.length > 0;
+      try {
+        sessionStorage.setItem('nss_activities_cache', JSON.stringify(list));
+      } catch {}
     } catch (err: any) {
       console.error('Error fetching activities:', err);
-      setError('Could not connect to the activities server. The server might be waking up.');
+      if (!hasActivitiesRef.current) {
+        setError('Could not connect to the activities server. The server might be waking up.');
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchActivities();
-  }, []);
+  }, [fetchActivities]);
 
   const openActivitiesCount = useMemo(() => {
     return activities.filter(a => a.isRegistrationOpen).length;
@@ -144,12 +163,20 @@ export default function ActivitiesPage() {
       {/* Activities Grid */}
       <div className="container mx-auto px-4 max-w-6xl">
         {loading ? (
-          <div className="text-center py-24 text-gray-500 font-bold">
-            Loading activities...
+          <div className="text-center py-24 text-gray-500 font-bold flex flex-col items-center gap-3">
+            <RefreshCw size={26} className="animate-spin text-nss-blue" />
+            <span>Loading activities...</span>
           </div>
         ) : error ? (
-          <div className="text-center py-20 text-red-500 font-medium">
-            {error}
+          <div className="text-center py-16 bg-white rounded-3xl border border-red-100 p-8 shadow-sm max-w-md mx-auto space-y-4">
+            <p className="text-red-600 font-semibold text-sm">{error}</p>
+            <button
+              type="button"
+              onClick={fetchActivities}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-nss-blue hover:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+            >
+              <RefreshCw size={15} /> Retry Connection
+            </button>
           </div>
         ) : filteredActivities.length === 0 ? (
           <div className="text-center py-24 bg-white rounded-3xl border border-gray-100 p-8 shadow-xs max-w-md mx-auto">

@@ -4,27 +4,35 @@ import Registration from '../models/Registration';
 import User from '../models/User';
 import Activity from '../models/Activity';
 import { AuthRequest } from '../middleware/authMiddleware';
+import { getOrFetch, invalidateCache } from '../utils/cache';
 
 // --- Form Schema Operations ---
 
 export const getFormSchemaByActivity = async (req: Request, res: Response) => {
   try {
     const { activityId } = req.params;
-    let schema = await FormSchema.findOne({ activityId });
-    if (!schema) {
-      const activity = await Activity.findById(activityId);
+    const result = await getOrFetch(`formSchema:${activityId}`, 60_000, async () => {
+      const schema = await FormSchema.findOne({ activityId }).lean();
+      if (schema) return schema;
+      const activity = await Activity.findById(activityId)
+        .select('_id formSchema isRegistrationOpen googleFormUrl registrationMode')
+        .lean();
       if (activity) {
-        return res.status(200).json({
+        return {
           activityId: activity._id,
           fields: activity.formSchema || [],
           isActive: activity.isRegistrationOpen !== false,
           googleFormUrl: activity.googleFormUrl || '',
           registrationMode: activity.registrationMode || 'CUSTOM'
-        });
+        };
       }
+      return null;
+    });
+    if (!result) {
       return res.status(404).json({ message: 'Form schema not found for this activity' });
     }
-    res.status(200).json(schema);
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
+    res.status(200).json(result);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching form schema' });
   }
@@ -83,6 +91,7 @@ export const saveFormSchema = async (req: Request, res: Response) => {
       activity.isRegistrationOpen = true;
     }
     await activity.save();
+    invalidateCache('formSchema:', 'activities:', 'activity:');
     
     res.status(200).json(schema);
   } catch (error) {
@@ -97,7 +106,9 @@ export const submitRegistration = async (req: Request, res: Response) => {
   try {
     const { activityId, responses, email: directEmail, fullName: directFullName, registrationNumber: directRegNo, phoneNumber: directPhone } = req.body;
 
-    const activity = await Activity.findById(activityId);
+    const activity = await Activity.findById(activityId)
+      .select('_id isRegistrationOpen confirmationMessage')
+      .lean();
     if (!activity) {
       return res.status(404).json({ message: 'Activity not found' });
     }
@@ -154,7 +165,9 @@ export const submitRegistration = async (req: Request, res: Response) => {
 
     // Only link to an existing user if this specific email belongs to a registered user
     let participantUserId: any = undefined;
-    const existingUser = await User.findOne({ email: normalizedEmail });
+    const existingUser = await User.findOne({ email: normalizedEmail })
+      .select('_id name registrationNumber phoneNumber')
+      .lean();
     if (existingUser) {
       participantUserId = existingUser._id;
       if (!fullName) fullName = existingUser.name;
@@ -544,7 +557,8 @@ export const getMyRegistrations = async (req: Request, res: Response) => {
     const userId = (req as any).user.userId || (req as any).user.id;
     const registrations = await Registration.find({ userId })
       .populate('activityId', 'title date venue description bannerUrl hoursAllocated workingHours status isRegistrationOpen googleFormUrl registrationMode')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     
     // Filter out orphaned registrations where activity was deleted
     const validRegistrations = registrations.filter(r => r.activityId != null);

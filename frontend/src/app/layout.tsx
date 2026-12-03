@@ -8,6 +8,7 @@ import GlobalSearch from "@/components/GlobalSearch";
 import LayoutWrapper from "@/components/LayoutWrapper";
 import AppBackButtonHandler from "@/components/AppBackButtonHandler";
 import SessionTimeoutManager from "@/components/SessionTimeoutManager";
+import ServerWarmup from "@/components/ServerWarmup";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -57,6 +58,7 @@ export default function RootLayout({
  <html lang="en">
  <body className={inter.className}>
  <AppBackButtonHandler />
+ <ServerWarmup />
  <SessionTimeoutManager />
  <GlobalSearch />
  <LayoutWrapper>

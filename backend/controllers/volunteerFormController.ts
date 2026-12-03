@@ -1,14 +1,16 @@
 import { Request, Response } from 'express';
 import VolunteerForm from '../models/VolunteerForm';
+import { getOrFetch, invalidateCache } from '../utils/cache';
 
 export const getVolunteerForms = async (req: Request, res: Response) => {
   try {
     const userRole = (req as any).user?.role;
-    let query: any = {};
-    if (userRole !== 'SUPER_ADMIN' && userRole !== 'PROGRAM_OFFICER') {
-      query.isActive = true;
-    }
-    const forms = await VolunteerForm.find(query).sort({ createdAt: -1 });
+    const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'PROGRAM_OFFICER';
+    const cacheKey = isAdmin ? 'volunteerForms:admin' : 'volunteerForms:public';
+    const forms = await getOrFetch(cacheKey, 60_000, async () => {
+      const query: any = isAdmin ? {} : { isActive: true };
+      return VolunteerForm.find(query).sort({ createdAt: -1 }).lean();
+    });
     res.status(200).json(forms);
   } catch (error) {
     console.error('Error fetching volunteer forms:', error);
@@ -55,6 +57,7 @@ export const createVolunteerForm = async (req: Request, res: Response) => {
     });
 
     await form.save();
+    invalidateCache('volunteerForms:');
     res.status(201).json(form);
   } catch (error) {
     console.error('Error creating volunteer form:', error);
@@ -74,6 +77,7 @@ export const updateVolunteerForm = async (req: Request, res: Response) => {
     if (!updated) {
       return res.status(404).json({ message: 'Volunteer form not found' });
     }
+    invalidateCache('volunteerForms:');
     res.status(200).json(updated);
   } catch (error) {
     console.error('Error updating volunteer form:', error);
@@ -88,6 +92,7 @@ export const deleteVolunteerForm = async (req: Request, res: Response) => {
     if (!deleted) {
       return res.status(404).json({ message: 'Volunteer form not found' });
     }
+    invalidateCache('volunteerForms:');
     res.status(200).json({ message: 'Volunteer form deleted successfully' });
   } catch (error) {
     console.error('Error deleting volunteer form:', error);

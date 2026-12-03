@@ -2,10 +2,14 @@ import { Request, Response } from 'express';
 import Resource from '../models/Resource';
 import { v2 as cloudinary } from 'cloudinary';
 import fs from 'fs';
+import { getOrFetch, invalidateCache } from '../utils/cache';
 
 export const getResources = async (req: Request, res: Response) => {
   try {
-    const resources = await Resource.find().sort({ createdAt: -1 });
+    const resources = await getOrFetch('resources:list', 60_000, async () => {
+      return Resource.find().sort({ createdAt: -1 }).lean();
+    });
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=45');
     res.status(200).json(resources);
   } catch (error) {
     console.error('Error fetching resources:', error);
@@ -76,6 +80,7 @@ export const createResource = async (req: Request, res: Response) => {
     });
 
     await resource.save();
+    invalidateCache('resources:');
     res.status(201).json(resource);
   } catch (error) {
     console.error('Error creating resource:', error);
@@ -92,6 +97,7 @@ export const deleteResource = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Resource not found' });
     }
 
+    invalidateCache('resources:');
     res.status(200).json({ message: 'Resource deleted successfully' });
   } catch (error) {
     console.error('Error deleting resource:', error);
