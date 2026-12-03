@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import AttendanceIssue from '../models/AttendanceIssue';
-import Registration from '../models/Registration';
 import Activity from '../models/Activity';
 import User from '../models/User';
 
@@ -77,42 +76,18 @@ export const getAllAttendanceIssues = async (req: Request, res: Response) => {
 export const updateAttendanceIssue = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { status, adminRemarks, autoMarkPresent } = req.body;
+    const { status, adminRemarks } = req.body;
 
     const issue = await AttendanceIssue.findById(id);
     if (!issue) return res.status(404).json({ message: 'Issue not found' });
 
     if (status) issue.status = status;
-    if (adminRemarks !== undefined) issue.adminRemarks = adminRemarks;
+    if (adminRemarks !== undefined) issue.adminRemarks = String(adminRemarks).trim();
 
     await issue.save();
 
-    // If admin resolves issue and requests autoMarkPresent (or resolving MARKED_ABSENT/NOT_MARKED)
-    if (status === 'RESOLVED' && autoMarkPresent) {
-      const registration = await Registration.findOne({
-        activityId: issue.activityId,
-        userId: issue.userId
-      });
-
-      if (registration && registration.attendanceStatus !== 'ATTENDED') {
-        const previousStatus = registration.attendanceStatus;
-        registration.attendanceStatus = 'ATTENDED';
-        await registration.save();
-
-        const activity = await Activity.findById(issue.activityId);
-        const user = await User.findById(issue.userId);
-
-        if (activity && user) {
-          const actHours = activity.hoursAllocated || 0;
-          if (previousStatus === 'BUNKED') {
-            user.bunks = Math.max(0, (user.bunks || 0) - 1);
-          }
-          user.accumulatedHours = (user.accumulatedHours || 0) + actHours;
-          await user.save();
-        }
-      }
-    }
-
+    // Attendance status is intentionally NOT modified automatically here;
+    // Admin updates attendance manually in the event attendance roster if verified.
     res.status(200).json({ message: 'Issue updated successfully', data: issue });
   } catch (error) {
     console.error('Error updating issue:', error);

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { 
   MessageSquare, Mail, Search, Trash2, CheckCircle2, Clock, 
   ExternalLink, RefreshCw, Filter, AlertCircle, Check, ArrowUpRight,
-  CheckCircle, HelpCircle, User
+  CheckCircle, HelpCircle, User, Send
 } from 'lucide-react';
 import api from '@/lib/axios';
 
@@ -22,6 +22,8 @@ export default function AdminMessagesPage() {
   const [attendanceIssues, setAttendanceIssues] = useState<any[]>([]);
   const [loadingIssues, setLoadingIssues] = useState(false);
   const [issueUpdatingId, setIssueUpdatingId] = useState<string | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
 
   const fetchMessages = async () => {
     try {
@@ -76,40 +78,29 @@ export default function AdminMessagesPage() {
     }
   };
 
-  const handleResolveIssue = async (issueId: string, autoMarkPresent: boolean = true) => {
-    const remarks = prompt('Enter resolution remarks (optional):', 'Verified with event records and marked present.');
-    if (remarks === null) return;
-    setIssueUpdatingId(issueId);
-    try {
-      await api.put(`/attendance-issues/${issueId}`, {
-        status: 'RESOLVED',
-        adminRemarks: remarks,
-        autoMarkPresent
-      });
-      setAttendanceIssues(prev => prev.map(item => item._id === issueId ? { ...item, status: 'RESOLVED', adminRemarks: remarks } : item));
-      alert('Issue resolved and volunteer attendance marked present!');
-    } catch (err) {
-      console.error('Error resolving issue:', err);
-      alert('Failed to resolve issue');
-    } finally {
-      setIssueUpdatingId(null);
-    }
-  };
+  const handleUpdateIssueReply = async (issueId: string, nextStatus: 'RESOLVED' | 'REJECTED') => {
+    const draft = (replyDrafts[issueId] ?? '').trim();
+    const finalRemarks =
+      draft ||
+      (nextStatus === 'RESOLVED'
+        ? 'Verified with event records and resolved.'
+        : 'Not verified with event records; attendance remains unchanged.');
 
-  const handleRejectIssue = async (issueId: string) => {
-    const remarks = prompt('Enter rejection reason for volunteer:', 'Records do not verify attendance for this event.');
-    if (remarks === null) return;
     setIssueUpdatingId(issueId);
     try {
       await api.put(`/attendance-issues/${issueId}`, {
-        status: 'REJECTED',
-        adminRemarks: remarks
+        status: nextStatus,
+        adminRemarks: finalRemarks,
       });
-      setAttendanceIssues(prev => prev.map(item => item._id === issueId ? { ...item, status: 'REJECTED', adminRemarks: remarks } : item));
-      alert('Issue status set to Rejected.');
+      setAttendanceIssues(prev =>
+        prev.map(item =>
+          item._id === issueId ? { ...item, status: nextStatus, adminRemarks: finalRemarks } : item
+        )
+      );
+      setEditingReplyId(null);
     } catch (err) {
-      console.error('Error rejecting issue:', err);
-      alert('Failed to reject issue');
+      console.error('Error updating issue:', err);
+      alert('Failed to update attendance issue');
     } finally {
       setIssueUpdatingId(null);
     }
@@ -427,26 +418,20 @@ export default function AdminMessagesPage() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      {issue.status === 'PENDING' && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={issueUpdatingId === issue._id}
-                            onClick={() => handleResolveIssue(issue._id, true)}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
-                            title="Verify and automatically mark Present for this event"
-                          >
-                            <CheckCircle size={13} /> Mark Present & Resolve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={issueUpdatingId === issue._id}
-                            onClick={() => handleRejectIssue(issue._id)}
-                            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                          >
-                            Reject
-                          </button>
-                        </>
+                      {issue.status !== 'PENDING' && editingReplyId !== issue._id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyDrafts(prev => ({
+                              ...prev,
+                              [issue._id]: issue.adminRemarks || ''
+                            }));
+                            setEditingReplyId(issue._id);
+                          }}
+                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-nss-blue border border-blue-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          Edit Reply
+                        </button>
                       )}
 
                       <button
@@ -466,11 +451,78 @@ export default function AdminMessagesPage() {
                     {issue.description}
                   </div>
 
-                  {issue.adminRemarks && (
-                    <div className="p-3 bg-blue-50/60 rounded-xl text-xs text-blue-900 border border-blue-100">
-                      <span className="font-black">Admin Remarks:</span> {issue.adminRemarks}
+                  {/* Inline Admin Reply Box (for Pending or when Editing Reply) */}
+                  {(issue.status === 'PENDING' || editingReplyId === issue._id) ? (
+                    <div className="p-4 bg-blue-50/40 rounded-xl border border-blue-100 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-black text-blue-950 uppercase tracking-wider">
+                          Reply to Volunteer (Attendance is updated manually)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            'Verified - marked Present.',
+                            'Not Verified - attendance remains Absent.',
+                            'Issue reviewed and resolved.'
+                          ].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setReplyDrafts(prev => ({ ...prev, [issue._id]: preset }))}
+                              className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={replyDrafts[issue._id] ?? ''}
+                        onChange={(e) =>
+                          setReplyDrafts(prev => ({ ...prev, [issue._id]: e.target.value }))
+                        }
+                        placeholder="Write reply for volunteer (e.g., Verified & updated to Present / Not verified - remains Absent)..."
+                        className="w-full p-3 bg-white border border-blue-200 rounded-xl text-xs sm:text-sm text-gray-800 outline-none focus:border-nss-blue resize-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {editingReplyId === issue._id && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingReplyId(null)}
+                            className="px-3 py-1.5 bg-white text-gray-600 border border-gray-200 rounded-xl text-xs font-bold hover:bg-gray-50 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={issueUpdatingId === issue._id}
+                          onClick={() => handleUpdateIssueReply(issue._id, 'REJECTED')}
+                          className="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          Not Verified / Reject
+                        </button>
+                        <button
+                          type="button"
+                          disabled={issueUpdatingId === issue._id}
+                          onClick={() => handleUpdateIssueReply(issue._id, 'RESOLVED')}
+                          className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
+                        >
+                          <Send size={13} /> {issueUpdatingId === issue._id ? 'Sending...' : 'Reply & Resolve'}
+                        </button>
+                      </div>
                     </div>
-                  )}
+                  ) : issue.adminRemarks ? (
+                    <div className={`p-3 rounded-xl text-xs border ${
+                      issue.status === 'REJECTED'
+                        ? 'bg-rose-50/60 text-rose-900 border-rose-100'
+                        : 'bg-emerald-50/60 text-emerald-900 border-emerald-100'
+                    }`}>
+                      <span className="font-black">Admin Reply:</span> {issue.adminRemarks}
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

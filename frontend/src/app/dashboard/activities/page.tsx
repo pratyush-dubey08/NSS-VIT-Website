@@ -313,6 +313,11 @@ function VolunteerActivitiesContent() {
                   className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-50 text-nss-blue hover:bg-blue-100 rounded-xl text-xs font-bold transition-colors cursor-pointer border border-blue-200"
                 >
                   <MessageSquare size={14} /> My Reported Issues ({myIssues.length})
+                  {myIssues.some(i => i.status !== 'PENDING') && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                      Replied
+                    </span>
+                  )}
                 </button>
               )}
 
@@ -359,13 +364,17 @@ function VolunteerActivitiesContent() {
                           ? 'bg-rose-100 text-rose-800' 
                           : 'bg-amber-100 text-amber-800'
                       }`}>
-                        {issue.status}
+                        {issue.status === 'REJECTED' ? 'NOT VERIFIED / REJECTED' : issue.status}
                       </span>
                     </div>
                     <p className="text-[11px] text-gray-600 leading-relaxed">{issue.description}</p>
                     {issue.adminRemarks && (
-                      <p className="text-[10px] text-emerald-700 bg-emerald-50 p-1.5 rounded-lg font-medium">
-                        Admin Note: {issue.adminRemarks}
+                      <p className={`text-[11px] p-2 rounded-lg font-semibold ${
+                        issue.status === 'REJECTED'
+                          ? 'text-rose-800 bg-rose-50 border border-rose-100'
+                          : 'text-emerald-800 bg-emerald-50 border border-emerald-100'
+                      }`}>
+                        Admin Reply: {issue.adminRemarks}
                       </p>
                     )}
                   </div>
@@ -530,6 +539,40 @@ function VolunteerActivitiesContent() {
                           </div>
                         )}
                       </div>
+
+                      {/* Latest Admin Reply for this activity's reported attendance issue */}
+                      {(() => {
+                        const actIssue = myIssues.find(
+                          (iss: any) =>
+                            String(iss.activityId?._id || iss.activityId) === String(act._id)
+                        );
+                        if (!actIssue) return null;
+                        return (
+                          <div
+                            className={`mt-3 p-2.5 rounded-xl text-[11px] border ${
+                              actIssue.status === 'RESOLVED'
+                                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                                : actIssue.status === 'REJECTED'
+                                ? 'bg-rose-50/80 border-rose-200 text-rose-900'
+                                : 'bg-amber-50/80 border-amber-200 text-amber-900'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 font-black mb-0.5">
+                              <span>Issue Status:</span>
+                              <span>
+                                {actIssue.status === 'REJECTED' ? 'NOT VERIFIED' : actIssue.status}
+                              </span>
+                            </div>
+                            {actIssue.adminRemarks ? (
+                              <p className="font-medium leading-snug">
+                                <span className="font-bold">Admin Reply:</span> {actIssue.adminRemarks}
+                              </p>
+                            ) : (
+                              <p className="opacity-80">Under review by NSS Admin.</p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Certificate Download Button if present */}
                       {reg.certificateUrl && (

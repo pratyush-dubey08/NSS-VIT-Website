@@ -25,15 +25,15 @@ const changeRequestSchema = new Schema<IChangeRequest>(
     },
     volunteerName: {
       type: String,
-      required: true
+      default: 'Volunteer'
     },
     registrationNumber: {
       type: String,
-      required: true
+      default: ''
     },
     email: {
       type: String,
-      required: true
+      default: ''
     },
     field: {
       type: String,

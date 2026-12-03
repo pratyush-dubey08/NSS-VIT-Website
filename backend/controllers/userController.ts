@@ -562,24 +562,29 @@ export const getVolunteerReport = async (req: Request, res: Response) => {
 // Volunteer submits a profile correction request
 export const createChangeRequest = async (req: any, res: any) => {
   try {
-    const user = req.user;
-    if (!user) {
+    const userId = req.user?.userId || req.user?._id;
+    if (!userId) {
       return res.status(401).json({ message: 'User not authenticated' });
+    }
+
+    const dbUser = await User.findById(userId).select('name registrationNumber email').lean();
+    if (!dbUser) {
+      return res.status(404).json({ message: 'Volunteer profile not found' });
     }
 
     const { field, currentValue, requestedValue, reason } = req.body;
 
-    if (!field || !requestedValue) {
+    if (!field || !requestedValue || !String(requestedValue).trim()) {
       return res.status(400).json({ message: 'Field and requested correct value are required' });
     }
 
     const newRequest = await ChangeRequest.create({
-      user: user._id,
-      volunteerName: user.name || 'Volunteer',
-      registrationNumber: user.registrationNumber || '',
-      email: user.email || '',
+      user: dbUser._id,
+      volunteerName: dbUser.name || 'Volunteer',
+      registrationNumber: dbUser.registrationNumber || '-',
+      email: dbUser.email || '',
       field,
-      currentValue: currentValue || '',
+      currentValue: currentValue ? String(currentValue) : '',
       requestedValue: String(requestedValue).trim(),
       reason: reason ? String(reason).trim() : '',
       status: 'Pending'
@@ -598,12 +603,12 @@ export const createChangeRequest = async (req: any, res: any) => {
 // Volunteer gets their own change requests
 export const getMyChangeRequests = async (req: any, res: any) => {
   try {
-    const user = req.user;
-    if (!user) {
+    const userId = req.user?.userId || req.user?._id;
+    if (!userId) {
       return res.status(401).json({ message: 'User not authenticated' });
     }
 
-    const requests = await ChangeRequest.find({ user: user._id }).sort({ createdAt: -1 });
+    const requests = await ChangeRequest.find({ user: userId }).sort({ createdAt: -1 }).lean();
     res.status(200).json(requests);
   } catch (error) {
     console.error('Error fetching my change requests:', error);
@@ -616,7 +621,8 @@ export const getAllChangeRequests = async (req: any, res: any) => {
   try {
     const requests = await ChangeRequest.find()
       .populate('user', 'name registrationNumber email phoneNumber batch gender residenceType')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     res.status(200).json(requests);
   } catch (error) {
     console.error('Error fetching all change requests:', error);
@@ -637,8 +643,9 @@ export const updateChangeRequestStatus = async (req: any, res: any) => {
 
     request.status = status || 'Accepted';
     request.reviewedAt = new Date();
-    if (req.user) {
-      request.reviewedBy = req.user._id;
+    const reviewerId = req.user?.userId || req.user?._id;
+    if (reviewerId) {
+      request.reviewedBy = reviewerId;
     }
 
     await request.save();
