@@ -89,10 +89,10 @@ const programOfficersData: ProgramOfficer[] = [
     bio: 'Dr. Himanshi Harish Sharma is an Assistant Professor of Chemistry in the School of Advanced Sciences and Languages at VIT Bhopal University. She holds a Ph.D. in Chemistry from Vellore Institute of Technology (VIT), Tamil Nadu, where her doctoral research established fundamental work in coordination chemistry, functional nanomaterials, and bio-inorganic applications. Her research career seamlessly integrates advanced academic investigation with applied industrial R&D. Complementing her academic foundation, she has led six multidisciplinary R&D projects as a Research Scientist at Macsen Drugs, Udaipur focusing on standardized nanomaterial suspensions, inorganic support matrices, and multi-step chemical process development and contributed to green technology research on biomass torrefaction for resource recovery as a Project Assistant-II at CSIR-IICT Hyderabad. Her scholarly contributions include numerous research papers in SCI and Scopus-indexed international journals, complemented by active national and international conference presentations and three Raman Research Awards from VIT.'
   },
   {
-    name: 'Dr. Dipti Bhojwani',
+    name: 'Ms. Dipti Bhojwani',
     designation: 'Program Officer',
     image: '/images/leadership/dipti-bhojwani.webp',
-    bio: 'Dr. Dipti Bhojwani is a dedicated Program Officer at VIT Bhopal University. (Full biographical information will be updated shortly).'
+    bio: 'Ms. Dipti Bhojwani is a dedicated Program Officer at VIT Bhopal University. (Full biographical information will be updated shortly).'
   }
 ];
 
